@@ -52,12 +52,17 @@ const ESTADOS_QUE_OCUPAN: TurnoEstado[] = (Object.keys(OCUPA_LA_FRANJA) as Turno
  * Duración del turno que se agenda automáticamente al finalizar una consulta con
  * próximo control (`consultas.proximo_turno_sugerido`).
  *
+ * Dura **30 minutos**.
+ *
  * ⚠ **No unificar con `MIN_DURATION_MS` de `lib/validations/turno.schema.ts`.** Aquél es
- * la duración **mínima válida** de cualquier turno (validación de formulario); éste es la
- * duración **fija** del turno de control. Hoy coinciden en 10 minutos por casualidad: si
- * el turno de control pasara a durar 20, la duración mínima no debería moverse con él.
+ * la duración **mínima válida** de cualquier turno (validación de formulario) y sigue en
+ * **10 minutos**; éste es la duración **fija** del turno de control, 30 minutos. Son dos
+ * conceptos distintos: cambiar uno no debe mover al otro.
+ *
+ * A futuro esta duración será un **ajuste por profesional**, así que no hay que escribir
+ * el valor a mano en ningún otro lado: todo consumidor importa esta constante.
  */
-export const DURACION_TURNO_CONTROL_MS = 10 * 60 * 1000
+export const DURACION_TURNO_CONTROL_MS = 30 * 60 * 1000
 
 // ── API del helper ────────────────────────────────────────────────────────────
 
