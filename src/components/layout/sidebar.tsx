@@ -93,14 +93,14 @@ export function Sidebar({ userFullName, userRole, userEmail, userTitulo, open = 
               className={cn(
                 'flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-150',
                 isActive
-                  ? 'bg-sidebar-accent text-primary'
+                  ? 'bg-sidebar-accent text-sidebar-accent-foreground'
                   : 'text-sidebar-foreground/70 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground'
               )}
             >
               <Icon
                 className={cn(
                   'h-4 w-4 shrink-0',
-                  isActive ? 'text-primary' : 'text-sidebar-foreground/50'
+                  isActive ? 'text-sidebar-accent-foreground' : 'text-sidebar-foreground/50'
                 )}
               />
               <span className="flex-1">{item.label}</span>
@@ -128,7 +128,7 @@ export function Sidebar({ userFullName, userRole, userEmail, userTitulo, open = 
       <div className="px-4 py-4">
         <div className="flex items-center gap-3">
           <Avatar className="h-8 w-8 shrink-0">
-            <AvatarFallback className="bg-primary/15 text-primary text-xs font-semibold">
+            <AvatarFallback className="bg-primary/15 text-sidebar-accent-foreground text-xs font-semibold">
               {initials}
             </AvatarFallback>
           </Avatar>

@@ -112,7 +112,7 @@ export function Header({
                 </p>
               </div>
               <Avatar className="h-8 w-8">
-                <AvatarFallback className="bg-primary/15 text-primary text-xs font-semibold">
+                <AvatarFallback className="bg-primary/15 text-secondary-foreground text-xs font-semibold">
                   {initials}
                 </AvatarFallback>
               </Avatar>
