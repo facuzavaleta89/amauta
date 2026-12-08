@@ -517,6 +517,42 @@
   .fc-daygrid-bloqueo .fc-daygrid-title-custom {
     color: oklch(0.38 0.154 25);
   }
+
+  /* ── Vista de Mes — "+N más" y su popover ─────────────────────
+     ⚠ El CSS de FullCalendar se inyecta SIN capa, así que le gana a todo lo que
+     está en este @layer sin importar la especificidad: las propiedades que
+     FullCalendar también declara van con !important. */
+
+  /* ⚠ FullCalendar pinta el popover con `var(--fc-page-bg-color)`, que acá vale
+     `transparent`: sin esto los turnos de la grilla se ven a través. NO tocar
+     esa variable: la usa el resto del calendario. */
+  .fc .fc-popover {
+    background: var(--popover) !important;
+    color: var(--popover-foreground);
+    border: 1px solid var(--border) !important;
+    border-radius: var(--radius-lg) !important;
+    overflow: hidden;
+    /* ⚠ FullCalendar trae 9999, que lo dejaría ENCIMA del modal del turno
+       (Dialog z-50) y del backdrop del sidebar móvil (z-40). 30 queda por
+       debajo de los dos y por encima de su contenido (máximo 7). */
+    z-index: 30 !important;
+  }
+
+  .fc .fc-popover-body {
+    max-height: min(20rem, 60vh);
+    overflow-y: auto;
+  }
+
+  .fc .fc-daygrid-more-link {
+    font-size: 0.72rem;
+    font-weight: 500;
+    color: var(--foreground);
+    padding: 2px 6px !important;
+    border-radius: 4px !important;
+  }
+  .fc .fc-daygrid-more-link:hover {
+    background-color: var(--muted) !important;
+  }
 }
 
 /* ── Overrides FUERA de @layer: máxima especificidad ──────────────

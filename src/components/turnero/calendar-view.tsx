@@ -533,6 +533,10 @@ export function CalendarView() {
           headerToolbar={headerToolbar}
           locales={[esLocale]}
           locale="es"
+          // Con `true` el límite dependía del alto de la ventana: en una notebook se veían
+          // 1 o 2 turnos por día, porque además el "+N más" consumía un renglón. Con un
+          // número fijo se muestran hasta 4 y el enlace no cuenta.
+          views={{ dayGridMonth: { dayMaxEvents: 4 } }}
           buttonText={{
             today: 'Hoy',
             month: 'Mes',
