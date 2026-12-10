@@ -6,6 +6,7 @@ import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Loader2, CalendarPlus, Trash2, FileText, UserPlus } from 'lucide-react'
 import { CATEGORIA_STYLES, CATEGORIAS } from '@/constants/turno-categorias'
+import { ESTADO_STYLES, ESTADOS } from '@/constants/turno-estados'
 import { toast } from 'sonner'
 import { TurnoFormData, turnoSchema } from '@/lib/validations/turno.schema'
 import { formatParaInputAR, parseFechaHoraAR } from '@/lib/utils/format-date'
@@ -51,26 +52,16 @@ import {
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 
-// ── Etiquetas de los estados del turno ───────────────────────
+// ── Estados del turno ─────────────────────────────────────────
+// Etiquetas y orden salen de la fuente compartida `constants/turno-estados.ts`
+// (la misma que usan el calendario y el dashboard).
 // ⚠ Los estados NO llevan color en el selector, y es una DECISIÓN: se distinguen
-// por su etiqueta. Este mapa tenía además un campo `className` con un color por
-// estado que NUNCA llegaba al DOM —el <span> que debía consumirlo usaba un
-// template literal sin interpolación—, así que los siete colores eran código
-// muerto: se eliminaron. Si alguna vez se decide colorearlos, hay que resolver
-// antes que `presente` y `reprogramado` quedaban visualmente pegados (los dos
-// terminaban en el salvia de marca).
+// por su etiqueta. Si alguna vez se decide colorearlos, hay que resolver antes que
+// `presente` y `reprogramado` quedaban visualmente pegados (los dos terminaban en
+// el salvia de marca).
 // ⚠ ESTADO ≠ CATEGORÍA: el estado es el ciclo de vida del turno (pendiente →
-// confirmado → presente/ausente); la categoría es el tipo de evento y sí tiene
-// su propio sistema de color (ver CATEGORIA_STYLES más abajo).
-const ESTADO_LABELS: Record<string, string> = {
-  pendiente:           'Pendiente',
-  confirmado:          'Confirmado',
-  presente:            'Presente',
-  ausente:             'Ausente',
-  cancelado:           'Cancelado',
-  reprogramado:        'Reprogramado',
-  pendiente_confirmar: 'Pendiente de confirmar',
-}
+// confirmado → presente/ausente); la categoría es el tipo de evento y es la única
+// que tiene su propio sistema de color (ver CATEGORIA_STYLES).
 
 interface TurnoFormModalProps {
   open: boolean
@@ -620,10 +611,10 @@ export function TurnoFormModal({ open, onOpenChange, initialDates, initialData, 
                         </SelectTrigger>
                       </FormControl>
                       <SelectContent>
-                        {Object.entries(ESTADO_LABELS).map(([value, label]) => (
+                        {ESTADOS.map((value) => (
                           <SelectItem key={value} value={value}>
                             <span className="inline-flex items-center gap-1.5 text-xs font-medium">
-                              {label}
+                              {ESTADO_STYLES[value].label}
                             </span>
                           </SelectItem>
                         ))}

@@ -565,6 +565,64 @@
     color: oklch(0.38 0.154 25);
   }
 
+  /* ── Estado del turno (solo `turno_medico`) — layout ──────────
+     El estado se ve con ícono y palabra, nunca con un color propio: el color es
+     de la categoría. Ver `constants/turno-estados.ts`.
+     Semana/día: va en la línea del horario, alineado a la derecha. Al angostarse
+     el evento se encoge PRIMERO el estado (factor 100 contra 1 del horario) y
+     nunca por debajo del ícono; la palabra se trunca y, por debajo de 9rem de
+     ancho, se oculta. El nombre del paciente sigue en su propia línea. */
+  .con-estado { container-type: inline-size; }
+  .fc-event-head {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+  }
+  .fc-event-head .fc-event-time-label {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .fc-event-estado {
+    flex: 0 100 auto;
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    min-width: 0.7rem;
+    overflow: hidden;
+    font-size: 0.68rem;
+    font-weight: 600;
+    line-height: 1.2;
+  }
+  .fc-event-estado-icon {
+    width: 0.7rem;
+    height: 0.7rem;
+    flex-shrink: 0;
+  }
+  .fc-event-estado-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  @container (max-width: 9rem) {
+    .fc-event-estado-label { display: none; }
+  }
+
+  /* Mes: solo el ícono, al final de la pill; el título se trunca antes que él. */
+  .fc-daygrid-estado {
+    margin-left: auto;
+    flex-shrink: 0;
+    display: inline-flex;
+  }
+  .fc-daygrid-estado svg {
+    width: 0.75rem;
+    height: 0.75rem;
+  }
+
   /* ── Vista de Mes — "+N más" y su popover ─────────────────────
      ⚠ El CSS de FullCalendar se inyecta SIN capa, así que le gana a todo lo que
      está en este @layer sin importar la especificidad: las propiedades que
@@ -675,3 +733,32 @@
 .fc-daygrid-turno.categoria-recordatorio .fc-daygrid-dot-custom { background-color: var(--categoria-recordatorio); }
 .fc-daygrid-turno.categoria-recordatorio .fc-daygrid-time-custom,
 .fc-daygrid-turno.categoria-recordatorio .fc-daygrid-title-custom { color: var(--categoria-recordatorio-texto); }
+
+/* ── Estado del turno — color del ícono y la palabra ───────────────────────────
+   El mismo color de TEXTO de la categoría, sin opacidad: es el par que ya tienen
+   el horario y el nombre sobre el tinte. Solo `turno_medico` lleva estado.      */
+.categoria-turno-medico .fc-event-estado,
+.fc-daygrid-turno.categoria-turno-medico .fc-daygrid-estado { color: var(--categoria-turno-medico-texto); }
+
+/* ── Estado "apagado" — el turno LIBERA la franja (cancelado, ausente, reprogramado)
+   Card neutra en vez del tinte de categoría y nombre tachado.
+   ⚠ NO apagar con `opacity`: baja el contraste del texto por debajo de 4.5. Por la
+   misma razón acá se anula la opacidad que el horario trae de base (0.75 / 0.7).
+   ⚠ Va FUERA de @layer y DESPUÉS de los bloques de categoría, con un selector de
+   igual o mayor especificidad que el de la categoría que pisa: si se mueve arriba
+   o se le saca una clase, el tinte de categoría vuelve a ganar.                 */
+.fc-event-custom.estado-apagado,
+.fc-daygrid-event-custom.estado-apagado { background-color: var(--muted); }
+.fc-event-custom.estado-apagado .fc-event-accent,
+.fc-daygrid-event-custom.estado-apagado .fc-daygrid-dot-custom { background-color: var(--border); }
+.fc-event-custom.estado-apagado .fc-event-time-label,
+.fc-event-custom.estado-apagado .fc-event-title-label,
+.fc-event-custom.estado-apagado .fc-event-estado,
+.fc-daygrid-event-custom.estado-apagado .fc-daygrid-time-custom,
+.fc-daygrid-event-custom.estado-apagado .fc-daygrid-title-custom,
+.fc-daygrid-event-custom.estado-apagado .fc-daygrid-estado {
+  color: var(--muted-foreground);
+  opacity: 1;
+}
+.fc-event-custom.estado-apagado .fc-event-title-label,
+.fc-daygrid-event-custom.estado-apagado .fc-daygrid-title-custom { text-decoration: line-through; }

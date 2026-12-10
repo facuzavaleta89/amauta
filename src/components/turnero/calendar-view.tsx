@@ -27,6 +27,8 @@ import { BlockSlotModal } from './block-slot-modal'
 // ── Categorías: etiqueta, ícono y clase de color, de la fuente compartida
 // (`constants/turno-categorias.ts`). El formulario de turnos consume la MISMA.
 import { CATEGORIA_STYLES, CATEGORIAS, categoriaStyle } from '@/constants/turno-categorias'
+// ── Estados: etiqueta, ícono y si se marcan/apagan en la grilla (`constants/turno-estados.ts`).
+import { estadoStyle, type EstadoStyle } from '@/constants/turno-estados'
 
 const ALL_CATEGORIES: string[] = CATEGORIAS
 const LS_FILTER_KEY = 'turnero_categoria_filter'
@@ -53,6 +55,23 @@ function useIsMobile(breakpoint = 768) {
   const getServerSnapshot = () => false
 
   return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot)
+}
+
+/**
+ * Estado a mostrar en la grilla, o `null` si el evento no lo lleva.
+ *
+ * ⚠ Solo los turnos de categoría `turno_medico`: en cursos, personal, administrativo y
+ * recordatorio el estado no significa nada para quien mira la agenda, y los bloqueos
+ * no tienen estado. El estado se comunica con ícono y palabra, NUNCA con un color: el
+ * color es de la categoría. La única variación es `apagado` (card neutra + tachado).
+ */
+function estadoEnCalendario(
+  esBloqueo: boolean,
+  categoria: string,
+  estado: string | null | undefined,
+): EstadoStyle | null {
+  if (esBloqueo || categoria !== 'turno_medico') return null
+  return estadoStyle(estado)
 }
 
 // ── Renderizado custom — vista semana/día ────────────────────
@@ -84,11 +103,35 @@ function TurnoEventContent({ event, creationMode }: { event: EventApi; creationM
   const catStyle = categoriaStyle(categoria)
   const CatIcon = catStyle.icon
 
+  const estado = estadoEnCalendario(false, categoria, raw?.estado)
+  const EstadoIcon = estado?.icon
+  const horario = <span className="fc-event-time-label">{startTime} – {endTime}</span>
+
   return (
-    <div className={cn('fc-event-custom fc-event-turno', catStyle.claseCalendario)}>
+    <div
+      className={cn(
+        'fc-event-custom fc-event-turno',
+        catStyle.claseCalendario,
+        estado?.mostrarEnCalendario && 'con-estado',
+        estado?.apagado && 'estado-apagado',
+      )}
+      title={estado ? `${event.title} · ${estado.label}` : undefined}
+    >
       <div className="fc-event-accent" />
       <div className="fc-event-body">
-        <span className="fc-event-time-label">{startTime} – {endTime}</span>
+        {/* El estado va en la MISMA línea que el horario: en un turno de 10 minutos
+            esa es la única línea que se ve. Sin estado visible, el markup es el de antes. */}
+        {estado?.mostrarEnCalendario && EstadoIcon ? (
+          <div className="fc-event-head">
+            {horario}
+            <span className="fc-event-estado">
+              <EstadoIcon className="fc-event-estado-icon" aria-hidden="true" />
+              <span className="fc-event-estado-label">{estado.label}</span>
+            </span>
+          </div>
+        ) : (
+          horario
+        )}
         <span className="fc-event-title-label">
           {categoria !== 'turno_medico' && <CatIcon className="fc-event-cat-icon" />}
           {event.title}
@@ -110,17 +153,30 @@ function DayGridEventContent({ event, creationMode }: { event: EventApi; creatio
   const catStyle = categoriaStyle(categoria)
   const CatIcon = catStyle.icon
 
+  const estado = estadoEnCalendario(isBloqueo, categoria, raw?.estado)
+  const EstadoIcon = estado?.icon
+
   return (
-    <div className={cn(
-      `fc-daygrid-event-custom`,
-      isBloqueo ? 'fc-daygrid-bloqueo' : `fc-daygrid-turno ${catStyle.claseCalendario}`
-    )}>
+    <div
+      className={cn(
+        `fc-daygrid-event-custom`,
+        isBloqueo ? 'fc-daygrid-bloqueo' : `fc-daygrid-turno ${catStyle.claseCalendario}`,
+        estado?.apagado && 'estado-apagado',
+      )}
+      title={estado ? `${event.title} · ${estado.label}` : undefined}
+    >
       <span className="fc-daygrid-dot-custom" />
       <span className="fc-daygrid-time-custom">{startTime}</span>
       <span className="fc-daygrid-title-custom">
         {!isBloqueo && categoria !== 'turno_medico' && <CatIcon className="inline-block w-3 h-3 mr-0.5 opacity-70" />}
         {event.title}
       </span>
+      {/* En la pill no entra la palabra: solo el ícono, con su nombre para lectores de pantalla. */}
+      {estado?.mostrarEnCalendario && EstadoIcon && (
+        <span className="fc-daygrid-estado" role="img" aria-label={estado.label}>
+          <EstadoIcon aria-hidden="true" />
+        </span>
+      )}
     </div>
   )
 }
