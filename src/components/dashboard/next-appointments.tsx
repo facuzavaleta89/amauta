@@ -3,14 +3,19 @@ import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { CalendarDays, Clock } from 'lucide-react'
 import { formatFechaAR } from '@/lib/utils/format-date'
+import { estadoStyle } from '@/constants/turno-estados'
+import type { TurnoEstado } from '@/types'
 
-const estadoBadge: Record<string, { label: string; variant: 'default' | 'secondary' | 'outline' | 'destructive' }> = {
-  pendiente:    { label: 'Pendiente', variant: 'secondary' },
-  confirmado:   { label: 'Confirmado', variant: 'default' },
-  presente:     { label: 'Presente', variant: 'default' },
-  ausente:      { label: 'Ausente', variant: 'destructive' },
-  cancelado:    { label: 'Cancelado', variant: 'destructive' },
-  reprogramado: { label: 'Reprogramado', variant: 'outline' },
+// Las etiquetas salen de la fuente compartida (`constants/turno-estados.ts`); acá
+// vive solo la variante del badge. Exhaustivo: un estado nuevo no compila sin la suya.
+const ESTADO_BADGE_VARIANT: Record<TurnoEstado, 'default' | 'secondary' | 'outline' | 'destructive'> = {
+  pendiente:           'secondary',
+  confirmado:          'default',
+  presente:            'default',
+  ausente:             'destructive',
+  cancelado:           'destructive',
+  reprogramado:        'outline',
+  pendiente_confirmar: 'secondary',
 }
 
 export async function NextAppointments() {
@@ -51,7 +56,12 @@ export async function NextAppointments() {
                 (turno.pacientes as unknown as { nombre_completo: string } | null)?.nombre_completo ??
                 turno.paciente_nombre_libre ??
                 'Sin nombre'
-              const bad = estadoBadge[turno.estado] ?? estadoBadge.pendiente
+              // Estado desconocido o nulo → se muestra como `pendiente` (mismo fallback que antes).
+              const estado = turno.estado as TurnoEstado
+              const bad = {
+                label: estadoStyle(estado).label,
+                variant: ESTADO_BADGE_VARIANT[estado] ?? ESTADO_BADGE_VARIANT.pendiente,
+              }
 
               return (
                 <div

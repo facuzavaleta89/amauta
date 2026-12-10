@@ -25,6 +25,11 @@ type SupabaseSesion = Awaited<ReturnType<typeof createClient>>
  *  - **Ocupan:** `pendiente`, `confirmado`, `presente`, `pendiente_confirmar`.
  *  - **No ocupan:** `cancelado` (se dio de baja), `ausente` (no-show: el horario ya pasó
  *    y quedó libre) y `reprogramado` (el turno vivo es el otro).
+ *
+ * ⚠ **Hay una copia en pantalla:** el campo `apagado` de `ESTADO_STYLES`
+ * (`constants/turno-estados.ts`) es el NEGADO de este objeto, escrito a mano; con él el
+ * calendario dibuja neutros y tachados los turnos que liberan la franja. Si cambia uno,
+ * cambia el otro.
  */
 const OCUPA_LA_FRANJA: Record<TurnoEstado, boolean> = {
   pendiente:           true,
