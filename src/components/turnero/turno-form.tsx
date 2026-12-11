@@ -2,16 +2,18 @@
 
 import React, { useState, useEffect, useRef } from 'react'
 import Link from 'next/link'
-import { useForm } from 'react-hook-form'
+import { useForm, useFormState } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Loader2, CalendarPlus, Trash2, FileText, UserPlus } from 'lucide-react'
 import { CATEGORIA_STYLES, CATEGORIAS } from '@/constants/turno-categorias'
 import { ESTADO_STYLES, ESTADOS } from '@/constants/turno-estados'
 import { toast } from 'sonner'
 import { TurnoFormData, turnoSchema } from '@/lib/validations/turno.schema'
-import { formatParaInputAR, parseFechaHoraAR } from '@/lib/utils/format-date'
+import { estadoOcupaFranja } from '@/lib/agenda/estados'
+import { formatFechaAR, formatParaInputAR, hoyAR, parseFechaHoraAR } from '@/lib/utils/format-date'
+import { cn } from '@/lib/utils'
 import { usePermisos } from '@/contexts/permisos-context'
-import type { PacienteBusqueda, TurnoConPaciente } from '@/types'
+import type { PacienteBusqueda, TurnoConPaciente, TurnoEstado } from '@/types'
 import { AltaRapidaPaciente } from './alta-rapida-paciente'
 
 import {
@@ -63,6 +65,53 @@ import { Textarea } from '@/components/ui/textarea'
 // confirmado → presente/ausente); la categoría es el tipo de evento y es la única
 // que tiene su propio sistema de color (ver CATEGORIA_STYLES).
 
+// ── Acciones rápidas de estado ────────────────────────────────
+// Botones de un clic que mandan un PATCH con SOLO `{ estado }`. Dependen del estado
+// GUARDADO del turno (`initialData.estado`), no del selector: describen qué se puede
+// hacer con el turno tal como está en la base.
+
+interface AccionEstado {
+  estado: TurnoEstado
+  label: string
+  /** Toast de éxito, propio de cada acción. */
+  exito: string
+  /** "Cancelar turno": estilo outline destructivo suave. */
+  destructiva?: boolean
+}
+
+/**
+ * Qué acciones ofrece un turno según su estado guardado.
+ *
+ * - Si OCUPA la franja (criterio único de `lib/agenda/estados.ts`): confirmar, marcar
+ *   llegada o ausencia, y cancelar. "Llegó" y "No vino" solo tienen sentido el día del
+ *   turno o después (`esHoyOAnterior`).
+ * - Si NO la ocupa (cancelado, ausente, reprogramado): solo reactivar. El servidor
+ *   rechaza con 409 si la franja ya la tomó otro turno o un bloqueo.
+ */
+function accionesDeEstado(estadoGuardado: TurnoEstado, esHoyOAnterior: boolean): AccionEstado[] {
+  if (!estadoOcupaFranja(estadoGuardado)) {
+    return [{ estado: 'pendiente', label: 'Reactivar turno', exito: 'Turno reactivado' }]
+  }
+  const acciones: AccionEstado[] = []
+  // Ni sobre `confirmado` (ya lo está) ni sobre `presente`: bajar de presente a confirmado
+  // no tiene sentido. Para un presente, las correcciones son "No vino" y "Cancelar turno".
+  if (estadoGuardado !== 'confirmado' && estadoGuardado !== 'presente') {
+    acciones.push({ estado: 'confirmado', label: 'Confirmar', exito: 'Turno confirmado' })
+  }
+  if (esHoyOAnterior) {
+    if (estadoGuardado !== 'presente') {
+      acciones.push({ estado: 'presente', label: 'Llegó', exito: 'Paciente marcado como presente' })
+    }
+    acciones.push({ estado: 'ausente', label: 'No vino', exito: 'Turno marcado como ausente' })
+  }
+  acciones.push({ estado: 'cancelado', label: 'Cancelar turno', exito: 'Turno cancelado', destructiva: true })
+  return acciones
+}
+
+/** Mismo outline destructivo suave que el botón "Bloquear horario" de `calendar-view.tsx`. */
+const OUTLINE_DESTRUCTIVO =
+  'text-destructive-strong border-destructive/30 hover:bg-destructive/5 hover:text-destructive-strong'
+
 interface TurnoFormModalProps {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -70,10 +119,22 @@ interface TurnoFormModalProps {
   initialData?: TurnoConPaciente // RAW event data
   onSaved: () => void
   onSwitchToBlock: () => void
+  /**
+   * "Agendar otro turno en este horario", desde un turno que ya NO ocupa la franja. El
+   * padre pasa el modal de "editar ese turno" a "nuevo turno" con estas fechas, SIN
+   * cerrarlo. Hace falta porque el turno apagado sigue dibujado en ese lugar y el clic
+   * sobre el horario abre ese turno en vez de crear uno. Sin la prop, el botón no se ve.
+   */
+  onAgendarOtro?: (slot: { start: string; end: string }) => void
 }
 
-export function TurnoFormModal({ open, onOpenChange, initialDates, initialData, onSaved, onSwitchToBlock }: TurnoFormModalProps) {
+export function TurnoFormModal({ open, onOpenChange, initialDates, initialData, onSaved, onSwitchToBlock, onAgendarOtro }: TurnoFormModalProps) {
   const [isLoading, setIsLoading] = useState(false)
+  // Acción rápida en curso (el estado destino), para el spinner de SU botón.
+  const [accionEnCurso, setAccionEnCurso] = useState<TurnoEstado | null>(null)
+  // Mientras corre un guardado, un borrado o una acción rápida, se deshabilitan la fila
+  // de acciones y TODOS los botones del pie.
+  const ocupado = isLoading || accionEnCurso !== null
 
   // Solo UX: sin el permiso, el atajo a la historia clínica se muestra apagado en vez
   // de rebotar contra /sin-acceso. La protección real es server-side y no cambia.
@@ -84,6 +145,9 @@ export function TurnoFormModal({ open, onOpenChange, initialDates, initialData, 
   // permiso. Acá solo se decide si el botón se ve habilitado o apagado.
   // ⚠ No existe un permiso `crear_pacientes`: el alta usa `editar_pacientes`.
   const puedeCrearPaciente = tienePermiso('editar_pacientes')
+  // Acciones rápidas de estado. ⚠ SOLO UX, igual que los dos de arriba: el PATCH y la RLS
+  // `turnos_update` ya exigen `gestionar_turnos`. Sin el permiso la fila se ve apagada.
+  const puedeGestionarTurnos = tienePermiso('gestionar_turnos')
 
   // Vista activa del modal. ⚠ Es un INTERCAMBIO DE VISTA dentro del mismo DialogContent, no
   // un Dialog anidado: dos <Dialog> de Radix traerían dos overlays, dos trampas de foco y
@@ -118,6 +182,41 @@ export function TurnoFormModal({ open, onOpenChange, initialDates, initialData, 
   // Watch categoria to drive conditional fields
   const categoriaActual = form.watch('categoria')
   const esTurnoMedico = categoriaActual === 'turno_medico'
+
+  // Nombre a MOSTRAR en el campo Paciente cuando `paciente_nombre_libre` está vacío. Los
+  // turnos `desde_hc` (y algunos manuales viejos) guardan `paciente_id` SIN ese campo: su
+  // nombre solo llega por el join `paciente` de GET /api/turnero. Es solo presentación:
+  // NO se escribe en el formulario, así que el PATCH no le agrega el nombre a la fila
+  // (nota técnica 22) y abrir el turno no lo deja dirty. Vale mientras el `paciente_id`
+  // siga siendo el guardado; tipear lo pone en null y el fallback desaparece.
+  const pacienteIdActual = form.watch('paciente_id')
+  const nombrePacienteGuardado =
+    initialData?.paciente_id && pacienteIdActual === initialData.paciente_id
+      ? initialData.paciente?.nombre_completo ?? ''
+      : ''
+
+  // ¿Hay cambios sin guardar? Con `useFormState` (hook con su propia suscripción) y no
+  // leyendo `form.formState` en el render, que el React Compiler podría memoizar.
+  // ⚠ Abrir un turno NO lo deja dirty: el efecto de apertura hace `form.reset(valores)`,
+  // que redefine los defaults y baja el flag, y los `setValue` sin `shouldDirty` no lo
+  // recalculan. Por eso los `setValue` que SÍ son un cambio del usuario (elegir paciente
+  // del dropdown, volver del alta rápida) llevan `shouldDirty: true`.
+  const { isDirty } = useFormState({ control: form.control })
+
+  // Lo GUARDADO, no lo que muestra el formulario: las acciones rápidas y el diálogo de
+  // borrado describen el turno tal como está en la base.
+  const estadoGuardado: TurnoEstado = initialData?.estado ?? 'pendiente'
+  const ocupaGuardado = estadoOcupaFranja(estadoGuardado)
+  const esTurnoMedicoGuardado = (initialData?.categoria ?? 'turno_medico') === 'turno_medico'
+  // "Llegó" / "No vino": solo si el DÍA del turno, en zona AR, es hoy o anterior. Strings
+  // "YYYY-MM-DD": la comparación lexicográfica es cronológica.
+  const turnoEsHoyOAnterior = initialData
+    ? formatFechaAR(initialData.fecha_inicio, 'yyyy-MM-dd') <= hoyAR()
+    : false
+  const accionesRapidas = initialData && esTurnoMedicoGuardado
+    ? accionesDeEstado(estadoGuardado, turnoEsHoyOAnterior)
+    : []
+  const accionesDeshabilitadas = ocupado || !puedeGestionarTurnos || isDirty
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -194,12 +293,13 @@ export function TurnoFormModal({ open, onOpenChange, initialDates, initialData, 
           origen: initialData.origen || 'manual',
           consulta_id: initialData.consulta_id || undefined
         })
-        // Pre-fill search term con las DOS fuentes posibles del nombre del paciente:
-        // los turnos creados desde el formulario guardan `paciente_nombre_libre`, pero los
-        // creados desde la HC (`origen: 'desde_hc'`) se insertan con `paciente_id` y SIN ese
-        // campo — su nombre solo llega por el join `paciente` de GET /api/turnero. Leer solo
-        // el primero dejaba el buscador vacío al editarlos.
-        setSearchTerm(initialData.paciente_nombre_libre ?? initialData.paciente?.nombre_completo ?? '')
+        // ⚠ `searchTerm` vacío, NO precargado con el nombre. `searchTerm` es la búsqueda
+        // que TECLEÓ el usuario: solo lo escribe el `onChange` del input, y todo lo demás lo
+        // pone en ''. Precargarlo disparaba la búsqueda y abría el dropdown al abrir el
+        // turno, sin que nadie escribiera. El nombre del paciente se MUESTRA en el campo
+        // igual: ver `nombrePacienteGuardado` (cubre los turnos que no tienen
+        // `paciente_nombre_libre`, como los `desde_hc`).
+        setSearchTerm('')
       } else if (initialDates) {
         form.reset({
           paciente_id: undefined,
@@ -266,8 +366,9 @@ export function TurnoFormModal({ open, onOpenChange, initialDates, initialData, 
    * dropdown ya se cerró y el turnero solo necesita el id y el nombre.
    */
   function onPacienteCreado(nuevo: { id: string; nombre_completo: string }) {
-    form.setValue('paciente_id', nuevo.id)
-    form.setValue('paciente_nombre_libre', nuevo.nombre_completo)
+    // `shouldDirty`: es un cambio del usuario y tiene que apagar las acciones rápidas.
+    form.setValue('paciente_id', nuevo.id, { shouldDirty: true })
+    form.setValue('paciente_nombre_libre', nuevo.nombre_completo, { shouldDirty: true })
     form.clearErrors('paciente_id')
     form.clearErrors('paciente_nombre_libre')
     setSearchTerm('')
@@ -293,6 +394,51 @@ export function TurnoFormModal({ open, onOpenChange, initialDates, initialData, 
     } finally {
       setIsLoading(false)
     }
+  }
+
+  /**
+   * Acción rápida: PATCH con SOLO `{ estado }`. El servidor decide con el estado efectivo
+   * (nota técnica 23): pasar a uno que no ocupa no chequea solapamiento, y reactivar sobre
+   * una franja ocupada responde 409 con su propio mensaje, que se muestra tal cual.
+   * ⚠ Manda solo el estado: por eso la fila se apaga con cambios sin guardar.
+   */
+  async function cambiarEstado(accion: AccionEstado) {
+    if (!initialData) return
+    setAccionEnCurso(accion.estado)
+    try {
+      const response = await fetch(`/api/turnero/${initialData.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ estado: accion.estado })
+      })
+      if (!response.ok) {
+        const errorData: { error?: string } = await response.json().catch(() => ({}))
+        throw new Error(errorData.error || 'No se pudo cambiar el estado')
+      }
+      toast.success(accion.exito)
+      onSaved()
+      onOpenChange(false)
+    } catch (error) {
+      // El modal queda abierto: el usuario ve el motivo y decide.
+      const description = error instanceof Error ? error.message : 'Error inesperado'
+      toast.error('No se pudo cambiar el estado', { description })
+    } finally {
+      setAccionEnCurso(null)
+    }
+  }
+
+  /**
+   * "Agendar otro turno en este horario": el padre pasa el modal a modo NUEVO con las
+   * fechas de este turno (el efecto de apertura hace el reset). Acá solo se limpia el
+   * buscador, que vive fuera del `useForm` y el reset no toca: así el turno nuevo arranca
+   * sin búsqueda ni dropdown, aunque `searchTerm` hubiera quedado con algo.
+   */
+  function agendarOtro() {
+    if (!initialData || !onAgendarOtro) return
+    setSearchTerm('')
+    setPacientes([])
+    setShowDropdown(false)
+    onAgendarOtro({ start: initialData.fecha_inicio, end: initialData.fecha_fin })
   }
 
   async function onSubmit(data: TurnoFormData) {
@@ -371,6 +517,58 @@ export function TurnoFormModal({ open, onOpenChange, initialDates, initialData, 
             <Button type="button" variant="link" className="px-0 h-auto text-xs text-muted-foreground" onClick={onSwitchToBlock}>
               ¿Necesitás bloquear este horario?
             </Button>
+          </div>
+        )}
+
+        {/* ── Acciones rápidas de estado (solo turno_medico guardado, al editar) ──
+            Fuera del <form> a propósito: son acciones propias, no un submit. El selector
+            "Estado" del formulario sigue abajo, sin cambios. */}
+        {!modoAlta && accionesRapidas.length > 0 && (
+          <div className="space-y-2 rounded-lg border p-3">
+            <p className="text-xs font-medium text-muted-foreground">Acciones rápidas</p>
+            <div className="flex flex-wrap gap-2">
+              {accionesRapidas.map((accion) => {
+                const Icon = ESTADO_STYLES[accion.estado].icon
+                return (
+                  <Button
+                    key={accion.estado}
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className={cn('gap-1.5', accion.destructiva && OUTLINE_DESTRUCTIVO)}
+                    disabled={accionesDeshabilitadas}
+                    onClick={() => cambiarEstado(accion)}
+                  >
+                    {accionEnCurso === accion.estado
+                      ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      : <Icon className="h-3.5 w-3.5" />}
+                    {accion.label}
+                  </Button>
+                )
+              })}
+              {!ocupaGuardado && onAgendarOtro && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="gap-1.5"
+                  disabled={accionesDeshabilitadas}
+                  onClick={agendarOtro}
+                >
+                  <CalendarPlus className="h-3.5 w-3.5" />
+                  Agendar otro turno en este horario
+                </Button>
+              )}
+            </div>
+            {!puedeGestionarTurnos ? (
+              <p className="text-xs text-muted-foreground">
+                Requiere permiso para gestionar turnos.
+              </p>
+            ) : isDirty ? (
+              <p className="text-xs text-muted-foreground">
+                Guardá o descartá los cambios para usar las acciones rápidas.
+              </p>
+            ) : null}
           </div>
         )}
 
@@ -461,7 +659,7 @@ export function TurnoFormModal({ open, onOpenChange, initialDates, initialData, 
                       <Input
                         placeholder="Buscar por nombre..."
                         {...field}
-                        value={field.value || ''}
+                        value={field.value || nombrePacienteGuardado}
                         onChange={(e) => {
                             field.onChange(e)
                             // Tipear DESVINCULA el paciente elegido.
@@ -486,8 +684,12 @@ export function TurnoFormModal({ open, onOpenChange, initialDates, initialData, 
                                 key={p.id}
                                 className="px-3 py-2 text-sm hover:bg-muted cursor-pointer flex justify-between items-center"
                                 onClick={() => {
-                                  form.setValue('paciente_id', p.id)
-                                  form.setValue('paciente_nombre_libre', p.nombre_completo)
+                                  // `shouldDirty`: elegir un paciente es un cambio del usuario.
+                                  // Un `setValue` sin el flag no recalcula `isDirty`, y la fila
+                                  // de acciones rápidas (PATCH de solo `{ estado }`) podría
+                                  // quedar habilitada y descartar el paciente elegido.
+                                  form.setValue('paciente_id', p.id, { shouldDirty: true })
+                                  form.setValue('paciente_nombre_libre', p.nombre_completo, { shouldDirty: true })
                                   form.clearErrors('paciente_id')
                                   form.clearErrors('paciente_nombre_libre')
                                   setSearchTerm('')
@@ -644,7 +846,19 @@ export function TurnoFormModal({ open, onOpenChange, initialDates, initialData, 
               {initialData ? (
                 <AlertDialog>
                   <AlertDialogTrigger asChild>
-                    <Button type="button" variant="destructive" size="sm" disabled={isLoading} className="gap-1.5">
+                    {/* En turno_medico "Eliminar" pasa a SECUNDARIO: la acción habitual es
+                        "Cancelar turno", que deja registro. Las demás categorías, como antes. */}
+                    <Button
+                      type="button"
+                      variant={esTurnoMedicoGuardado ? 'ghost' : 'destructive'}
+                      size="sm"
+                      disabled={ocupado}
+                      className={cn(
+                        'gap-1.5',
+                        esTurnoMedicoGuardado &&
+                          'text-muted-foreground hover:bg-destructive/5 hover:text-destructive-strong'
+                      )}
+                    >
                       <Trash2 className="w-3.5 h-3.5" />
                       Eliminar
                     </Button>
@@ -653,11 +867,17 @@ export function TurnoFormModal({ open, onOpenChange, initialDates, initialData, 
                     <AlertDialogHeader>
                       <AlertDialogTitle>¿Eliminar este turno?</AlertDialogTitle>
                       <AlertDialogDescription>
-                        Esta acción no se puede deshacer. El turno será eliminado permanentemente de la agenda.
+                        {!esTurnoMedicoGuardado
+                          ? 'Esta acción no se puede deshacer. El turno será eliminado permanentemente de la agenda.'
+                          : ocupaGuardado
+                            ? 'Si el paciente canceló, usá «Cancelar turno»: queda registrado y libera el horario. «Eliminar» es para turnos cargados por error: lo quita de la agenda y no se puede deshacer.'
+                            : `Este turno ya liberó el horario y queda registrado como «${ESTADO_STYLES[estadoGuardado].label}». «Eliminar» es para turnos cargados por error: lo quita de la agenda y no se puede deshacer.`}
                       </AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter>
-                      <AlertDialogCancel>Cancelar</AlertDialogCancel>
+                      {/* En turno_medico, "Volver": un "Cancelar" al lado de la explicación
+                          de «Cancelar turno» sería la misma confusión que se corrige en el pie. */}
+                      <AlertDialogCancel>{esTurnoMedicoGuardado ? 'Volver' : 'Cancelar'}</AlertDialogCancel>
                       <AlertDialogAction
                         className="bg-destructive text-destructive-foreground hover:bg-destructive/90 hover:text-destructive-foreground"
                         onClick={onDelete}
@@ -671,10 +891,12 @@ export function TurnoFormModal({ open, onOpenChange, initialDates, initialData, 
                 <div />
               )}
               <div className="flex gap-2">
-                <Button variant="outline" type="button" onClick={() => onOpenChange(false)}>
-                  Cancelar
+                {/* "Cerrar" y no "Cancelar": solo cierra el modal, y no debe confundirse con
+                    la acción rápida «Cancelar turno». */}
+                <Button variant="outline" type="button" disabled={ocupado} onClick={() => onOpenChange(false)}>
+                  Cerrar
                 </Button>
-                <Button type="submit" disabled={isLoading} className="min-w-32">
+                <Button type="submit" disabled={ocupado} className="min-w-32">
                   {isLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : (initialData ? 'Guardar Cambios' : 'Guardar Evento')}
                 </Button>
               </div>
