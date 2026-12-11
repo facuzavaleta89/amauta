@@ -205,7 +205,9 @@ export async function POST(request: NextRequest) {
           fecha_fin:    fechaIsoFin,
           motivo:       'Control médico programado',
           notas:        `Turno generado desde historia clínica — Consulta del ${fechaConsulta}`,
-          estado:       'confirmado',
+          // `pendiente` y no `confirmado`: "confirmado" significa que alguien confirmó con
+          // el paciente, y este turno lo agenda el sistema. Los turnos existentes no se tocaron.
+          estado:       'pendiente',
           categoria:    'turno_medico',
           origen:       'desde_hc',
           consulta_id:  nueva.id,

@@ -1,6 +1,7 @@
 import type { LucideIcon } from 'lucide-react'
 import { Ban, CalendarClock, Check, Clock, UserCheck, UserX } from 'lucide-react'
 import type { TurnoEstado } from '@/types/turno'
+import { OCUPA_LA_FRANJA } from '@/lib/agenda/estados'
 
 /**
  * Estados de turno: etiqueta, ícono y cómo se ven en el calendario, en UN solo lugar.
@@ -32,9 +33,9 @@ export interface EstadoStyle {
    * El turno LIBERA la franja: el calendario lo dibuja con la card neutra y el
    * nombre tachado.
    *
-   * ⚠ Es el NEGADO de `OCUPA_LA_FRANJA` de `lib/agenda/solapamiento.ts`, escrito a
-   * mano: hoy los dos criterios viven por separado (el de allá es del servidor y no
-   * se tocó en esta tanda). Si cambia uno, cambia el otro.
+   * Se DERIVA de `OCUPA_LA_FRANJA` (`lib/agenda/estados.ts`, módulo neutro): es su
+   * negado, el mismo criterio que usa el chequeo de solapamiento del servidor. No se
+   * escribe a mano.
    */
   apagado: boolean
 }
@@ -44,43 +45,43 @@ export const ESTADO_STYLES: Record<TurnoEstado, EstadoStyle> = {
     label: 'Pendiente',
     icon: Clock,
     mostrarEnCalendario: false,
-    apagado: false,
+    apagado: !OCUPA_LA_FRANJA.pendiente,
   },
   confirmado: {
     label: 'Confirmado',
     icon: Check,
     mostrarEnCalendario: true,
-    apagado: false,
+    apagado: !OCUPA_LA_FRANJA.confirmado,
   },
   presente: {
     label: 'Presente',
     icon: UserCheck,
     mostrarEnCalendario: true,
-    apagado: false,
+    apagado: !OCUPA_LA_FRANJA.presente,
   },
   ausente: {
     label: 'Ausente',
     icon: UserX,
     mostrarEnCalendario: true,
-    apagado: true,
+    apagado: !OCUPA_LA_FRANJA.ausente,
   },
   cancelado: {
     label: 'Cancelado',
     icon: Ban,
     mostrarEnCalendario: true,
-    apagado: true,
+    apagado: !OCUPA_LA_FRANJA.cancelado,
   },
   reprogramado: {
     label: 'Reprogramado',
     icon: CalendarClock,
     mostrarEnCalendario: true,
-    apagado: true,
+    apagado: !OCUPA_LA_FRANJA.reprogramado,
   },
   pendiente_confirmar: {
     label: 'Pendiente de confirmar',
     icon: Clock,
     mostrarEnCalendario: false,
-    apagado: false,
+    apagado: !OCUPA_LA_FRANJA.pendiente_confirmar,
   },
 }
 

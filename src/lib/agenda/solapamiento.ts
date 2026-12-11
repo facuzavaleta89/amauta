@@ -1,5 +1,6 @@
 import type { createClient } from '@/lib/supabase/server'
 import type { TurnoEstado } from '@/types'
+import { OCUPA_LA_FRANJA } from './estados'
 
 /**
  * Cliente de sesión de Supabase (RSC / Server Actions / Route Handlers).
@@ -11,39 +12,13 @@ import type { TurnoEstado } from '@/types'
 type SupabaseSesion = Awaited<ReturnType<typeof createClient>>
 
 // ── Criterio único de "franja ocupada" ────────────────────────────────────────
+// La clasificación EXHAUSTIVA de los 7 estados (`OCUPA_LA_FRANJA`) vive en el módulo
+// neutro `lib/agenda/estados.ts`, que también lo usan el PATCH del turnero y la pantalla.
+// Acá solo se deriva la lista que necesita la query.
 
 /**
- * Clasificación EXHAUSTIVA de los 7 valores de `TurnoEstado`: qué estados ocupan la
- * franja horaria y cuáles la dejan libre.
- *
- * ⚠ **Es un `Record<TurnoEstado, boolean>` a propósito, no un array suelto.** Si algún
- * día se suma un valor al ENUM `turno_estado` y a `TurnoEstado`, este objeto **deja de
- * compilar** hasta que alguien decida explícitamente si ocupa o no. Es lo que evita que
- * un estado nuevo herede un default silencioso.
- *
- * El criterio (decisión de producto, 2026-08-10):
- *  - **Ocupan:** `pendiente`, `confirmado`, `presente`, `pendiente_confirmar`.
- *  - **No ocupan:** `cancelado` (se dio de baja), `ausente` (no-show: el horario ya pasó
- *    y quedó libre) y `reprogramado` (el turno vivo es el otro).
- *
- * ⚠ **Hay una copia en pantalla:** el campo `apagado` de `ESTADO_STYLES`
- * (`constants/turno-estados.ts`) es el NEGADO de este objeto, escrito a mano; con él el
- * calendario dibuja neutros y tachados los turnos que liberan la franja. Si cambia uno,
- * cambia el otro.
- */
-const OCUPA_LA_FRANJA: Record<TurnoEstado, boolean> = {
-  pendiente:           true,
-  confirmado:          true,
-  presente:            true,
-  pendiente_confirmar: true,
-  cancelado:           false,
-  ausente:             false,
-  reprogramado:        false,
-}
-
-/**
- * Lista de **INCLUSIÓN** de los estados que ocupan la franja, derivada del objeto de
- * arriba (fuente única).
+ * Lista de **INCLUSIÓN** de los estados que ocupan la franja, derivada de
+ * `OCUPA_LA_FRANJA` (`lib/agenda/estados.ts`, fuente única).
  *
  * ⚠ **Inclusión y no exclusión, deliberadamente.** Hasta esta tanda los endpoints usaban
  * `.not('estado','in','(…)')`, o sea que **cualquier estado nuevo ocupaba por default**.

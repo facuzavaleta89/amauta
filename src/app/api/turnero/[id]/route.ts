@@ -2,11 +2,12 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { turnoUpdateWithDatesSchema } from '@/lib/validations/turno.schema'
 import { buscarSolapamientos } from '@/lib/agenda/solapamiento'
+import { estadoOcupaFranja } from '@/lib/agenda/estados'
 import { uuidSchema } from '@/lib/validations/shared'
 import { rateLimit, rateLimitResponse } from '@/lib/rate-limit'
 import { resolverAcceso } from '@/lib/auth/tenant'
 import { verificarPacienteDelTenant } from '@/lib/pacientes/verificar-paciente'
-import type { TurnoCategoria } from '@/types'
+import type { TurnoCategoria, TurnoEstado } from '@/types'
 
 interface RouteContext {
   params: Promise<{ id: string }>
@@ -14,12 +15,14 @@ interface RouteContext {
 
 /**
  * Proyección del fetch ÚNICO del turno actual que hace el PATCH. Trae lo mínimo que
- * necesitan sus tres validaciones: las dos fechas (solapamiento) y `categoria` +
- * `paciente_id` (el cruce de la regla del turno médico).
+ * necesitan sus validaciones: las dos fechas y el `estado` (solapamiento: fechas
+ * efectivas y estado efectivo) y `categoria` + `paciente_id` (el cruce de la regla del
+ * turno médico).
  */
 interface TurnoActual {
   fecha_inicio: string
   fecha_fin: string
+  estado: TurnoEstado
   categoria: TurnoCategoria
   paciente_id: string | null
 }
@@ -81,17 +84,22 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
     // sale la necesidad de leer el turno.
     //
     // ⚠ Se lee SOLO si alguna validación lo va a usar. Un PATCH que cambia únicamente
-    // estado, motivo o notas no necesita nada de esto y no paga la query, igual que antes.
+    // motivo o notas, o que pasa el estado a uno que NO ocupa la franja, no necesita nada
+    // de esto y no paga la query.
     // `!== undefined` y no truthy: `paciente_id: null` es un valor legítimo (desvincular).
     const tocaHorario = updates.fecha_inicio !== undefined || updates.fecha_fin !== undefined
     const tocaPaciente = updates.paciente_id !== undefined || updates.categoria !== undefined
+    // Un estado nuevo que OCUPA puede ser una REACTIVACIÓN (venir de uno que no ocupa), y
+    // eso solo se sabe mirando el estado guardado. Uno que no ocupa nunca reactiva nada,
+    // así que no justifica la lectura.
+    const puedeReactivar = updates.estado !== undefined && estadoOcupaFranja(updates.estado)
 
     let existing: TurnoActual | null = null
 
-    if (tocaHorario || tocaPaciente) {
+    if (tocaHorario || tocaPaciente || puedeReactivar) {
       const { data, error: fetchError } = await supabase
         .from('turnos')
-        .select('fecha_inicio, fecha_fin, categoria, paciente_id')
+        .select('fecha_inicio, fecha_fin, estado, categoria, paciente_id')
         .eq('id', id)
         .eq('medico_id', tenantMedicoId)
         .single<TurnoActual>()
@@ -170,35 +178,67 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
       }
     }
 
-    // ── Verificación de solapamiento si el PATCH toca el horario ───────────────
-    // ⚠ La guarda es `||`, no `&&`. Antes pedía las DOS fechas, así que un PATCH con una
-    // sola (p. ej. alargar un turno moviendo solo `fecha_fin`) salteaba el chequeo por
-    // completo. Ahora, si viene al menos una, la que falta se resuelve desde la fila
-    // existente con `??` — el mismo patrón que ya usaba el PATCH de bloqueos.
-    // Un PATCH que NO toca fechas (cambiar estado, motivo, notas) sigue sin chequear:
-    // no mueve nada en la agenda, y chequear ahí rechazaría con 409 la edición de un
-    // turno que ya convivía con otro.
+    // ── Verificación de solapamiento ───────────────────────────────────────────
+    // Se decide con el estado EFECTIVO —el del body si vino, el de la fila si no— y con
+    // las fechas EFECTIVAS. Criterio de "ocupa": `lib/agenda/estados.ts` (nota técnica 23).
     //
-    // ⚠ Un cambio de paciente o de categoría NO entra acá, y está bien: no mueve el turno,
-    // y `buscarSolapamientos` no mira ninguno de los dos campos (nota técnica 23).
-    if (tocaHorario && existing) {
-      const inicio = updates.fecha_inicio ?? existing.fecha_inicio
-      const fin    = updates.fecha_fin    ?? existing.fecha_fin
+    // R1 — Si el estado efectivo NO ocupa la franja, NO se chequea, aunque el body traiga
+    // fechas. Un turno cancelado, ausente o reprogramado no bloquea la agenda, así que
+    // tampoco puede chocar con nada: se edita y se mueve libremente. ⚠ Antes se chequeaba
+    // igual, y como el modal manda SIEMPRE las fechas, editar la nota de un cancelado cuyo
+    // horario ya se había reusado daba 409.
+    //
+    // R2 — Si el estado efectivo SÍ ocupa, se chequea cuando:
+    //   · el body toca el horario (como antes). ⚠ La guarda es `||`, no `&&`: con una sola
+    //     fecha (p. ej. alargar moviendo solo `fecha_fin`) la que falta sale de la fila; o
+    //   · el estado pasa de uno que NO ocupa a uno que ocupa (REACTIVACIÓN): el turno vuelve
+    //     a reclamar una franja que mientras tanto pudo haber tomado otro.
+    // En los dos casos se excluye el propio turno.
+    //
+    // Un PATCH que cambia el estado entre dos que ocupan (pendiente → confirmado), o hacia
+    // uno que no ocupa, o que solo toca motivo, notas, paciente o categoría, NO chequea: no
+    // cambia qué franja reclama el turno. Rechazar ahí con 409 frenaría la edición de un
+    // turno que ya convivía con otro. `buscarSolapamientos` tampoco mira paciente ni
+    // categoría.
+    if (existing) {
+      const estadoEfectivo = updates.estado ?? existing.estado
+      const reactiva = !estadoOcupaFranja(existing.estado) && estadoOcupaFranja(estadoEfectivo)
 
-      const { hayTurnoSolapado, hayBloqueoSolapado } = await buscarSolapamientos({
-        supabase,
-        medicoId: tenantMedicoId,
-        inicio,
-        fin,
-        excluirTurnoId: id,
-      })
+      if (estadoOcupaFranja(estadoEfectivo) && (tocaHorario || reactiva)) {
+        const inicio = updates.fecha_inicio ?? existing.fecha_inicio
+        const fin    = updates.fecha_fin    ?? existing.fecha_fin
 
-      if (hayTurnoSolapado) {
-        return NextResponse.json({ error: 'El horario se solapa con otro turno.' }, { status: 409 })
-      }
+        const { hayTurnoSolapado, hayBloqueoSolapado } = await buscarSolapamientos({
+          supabase,
+          medicoId: tenantMedicoId,
+          inicio,
+          fin,
+          excluirTurnoId: id,
+        })
 
-      if (hayBloqueoSolapado) {
-        return NextResponse.json({ error: 'El horario se solapa con un bloqueo.' }, { status: 409 })
+        // La reactivación tiene mensaje propio, y gana aunque el body traiga además fechas
+        // (el modal las manda siempre): lo que el usuario intentó es reactivar el turno.
+        if (hayTurnoSolapado) {
+          return NextResponse.json(
+            {
+              error: reactiva
+                ? 'No se puede reactivar el turno: el horario ya está ocupado por otro turno.'
+                : 'El horario se solapa con otro turno.',
+            },
+            { status: 409 }
+          )
+        }
+
+        if (hayBloqueoSolapado) {
+          return NextResponse.json(
+            {
+              error: reactiva
+                ? 'No se puede reactivar el turno: el horario ya está ocupado por un bloqueo.'
+                : 'El horario se solapa con un bloqueo.',
+            },
+            { status: 409 }
+          )
+        }
       }
     }
 
