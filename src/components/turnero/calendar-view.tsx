@@ -658,6 +658,14 @@ export function CalendarView() {
           setTurnoModalOpen(false)
           setBlockModalOpen(true)
         }}
+        // Desde un turno apagado (cancelado/ausente/reprogramado): el modal pasa de
+        // "editar ese turno" a "nuevo turno" con sus fechas, SIN cerrarse. Las dos
+        // actualizaciones se aplican en el mismo render, así que el efecto de apertura del
+        // formulario ve `initialData` undefined + `initialDates` y resetea a modo nuevo.
+        onAgendarOtro={(slot) => {
+          setSelectedEvent(null)
+          setSelectedSlot(slot)
+        }}
       />
 
       <BlockSlotModal
