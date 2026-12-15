@@ -10,6 +10,7 @@ import {
   NotebookPen,
   Bell,
   MessageSquare,
+  ChartColumn,
 } from 'lucide-react'
 import type { PermisoKey } from '@/types/roles'
 
@@ -63,6 +64,12 @@ export const navItems: NavItem[] = [
     icon: FileText,
     roles: ['medico', 'asistente'],
     permiso: 'ver_certificados',
+  },
+  {
+    href: '/estadisticas',
+    label: 'Estadísticas',
+    icon: ChartColumn,
+    roles: ['medico'],   // Solo médico (actividad del consultorio, solo lectura)
   },
   {
     href: '/difusion',
