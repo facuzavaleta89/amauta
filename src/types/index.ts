@@ -18,3 +18,4 @@ export * from './difusion'   // DifusionEstado, DifusionCanal, DifusionPost, Dif
 export * from './mensaje'    // MensajeInterno, MensajeInsertar, MensajeFormValues, MARCADO_SIN_FILAS
 export * from './nota'       // Nota, NotaInsert, NotaUpdate
 export * from './notificacion' // Notificacion, NotificacionTipo, ItemPendiente, ITEM_TYPE_SOLICITUD
+export * from './estadisticas' // EstadisticasConsultorio, Granularidad, PeriodoClave

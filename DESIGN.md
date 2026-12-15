@@ -38,11 +38,11 @@ en gamut, el hex que emite Tailwind coincide exactamente con el valor declarado.
 
 | Token | OKLCH | Uso |
 |---|---|---|
-| `--primary` | `oklch(0.52 0.13 155)` | Verde salvia — acciones, foco, marca |
+| `--primary` | `oklch(0.52 0.128 155)` | Verde salvia — acciones, foco, marca |
 | `--primary-foreground` | `oklch(0.99 0.004 155)` | Texto sobre primario |
 | `--secondary` / `--accent` | `oklch(0.94 0.05 155)` | Verde muy pálido |
-| `--secondary-foreground` / `--accent-foreground` | `oklch(0.35 0.10 155)` | Verde oscuro sobre pálido |
-| `--ring` | `oklch(0.52 0.13 155)` | Anillo de foco (= primary) |
+| `--secondary-foreground` / `--accent-foreground` | `oklch(0.35 0.086 155)` | Verde oscuro sobre pálido |
+| `--ring` | `oklch(0.52 0.128 155)` | Anillo de foco (= primary) |
 
 ### Estado — las cuatro familias semánticas
 
@@ -95,11 +95,41 @@ Para toasts, Sonner usa `richColors` (paleta propia).
 `--chart-3` azul `oklch(0.72 0.10 220)` · `--chart-4` amarillo-verde `oklch(0.78 0.12 80)` ·
 `--chart-5` naranja `oklch(0.60 0.18 25)`.
 
+Primer uso real: el gráfico de `/estadisticas` (2026-12-14), con `--chart-1` y `--chart-2`.
+Ver *Estadísticas*, más abajo.
+
 ### Sidebar
 
 Set propio de tokens (`--sidebar`, `--sidebar-foreground`, `--sidebar-primary`,
-`--sidebar-accent`, `--sidebar-border`, `--sidebar-ring`) en tono off-white verdoso
-(`oklch(0.97 0.012 155)`).
+`--sidebar-accent`, `--sidebar-border`, `--sidebar-ring`) en verde grisáceo suave, un tono
+por debajo del fondo de página. Valores vigentes desde el **2026-12-08**:
+
+| Token | Valor | Uso |
+|---|---|---|
+| `--sidebar` | `oklch(0.945 0.018 155)` | Fondo del sidebar (antes `0.97 0.012`) |
+| `--sidebar-border` | `oklch(0.87 0.03 155)` | Borde derecho y separadores |
+| `--sidebar-accent` | `oklch(0.90 0.055 155)` | Fondo del ítem activo, y del hover al 60 % |
+| `--sidebar-accent-foreground` | `oklch(0.35 0.086 155)` | Texto e ícono del ítem activo; iniciales del avatar |
+
+⚠ **`--sidebar` no se puede oscurecer más: `0.945` es el tope.** El texto chico del sidebar
+("Gestión médica", el rol del usuario) usa `--muted-foreground`, que sobre `0.945` da
+**4.63:1**. Con `0.93` cae a **4.43:1**, por debajo del mínimo de 4.5.
+
+⚠ **El ítem activo y las iniciales del avatar NO usan `--primary`.** El verde de marca sobre el
+fondo del ítem activo da **3.9:1**, y sobre el tinte del avatar **3.65:1** (sidebar) y
+**4.19:1** (header): ninguno llega a 4.5. Van con el verde oscuro:
+
+| Par | Ratio |
+|---|---|
+| Ítem activo: `--sidebar-accent-foreground` sobre `--sidebar-accent` | 8.2:1 |
+| Avatar del sidebar: `--sidebar-accent-foreground` sobre el tinte del primario | 7.7:1 |
+| Avatar del header: `--secondary-foreground` sobre el tinte del primario | 8.8:1 |
+| Ítem inactivo (texto al 70 %) sobre `--sidebar` | 6.5:1 |
+| Ícono inactivo (al 50 %) sobre `--sidebar` | 3.4:1 (umbral de ícono: 3) |
+
+Ratios calculados desde los valores OKLCH (conversión a sRGB y luminancia WCAG), no medidos
+con el instrumento del 2026-08-25. El cálculo reproduce el **4.83** de aquella medición para
+el par de texto secundario sobre fondo tenue.
 
 ---
 
@@ -261,15 +291,157 @@ De ahí la advertencia: **sacar el ícono deja el acento como único portador de
 y ese acento mide 2.23. Ver también `CLAUDE.md` → nota técnica 37.
 
 Además, los **bloqueos de agenda** se pintan en rojo coral con patrón rayado
-(`.fc-event-bloqueo`), y los eventos **pendientes de confirmar** usan borde punteado
-y opacidad reducida (`.fc-event-pendiente-confirmar`). El modo de selección del
-calendario tiñe el highlight según la acción (`.mode-turno` verde / `.mode-bloqueo` rojo).
+(`.fc-event-bloqueo`). El modo de selección del calendario tiñe el highlight según la acción
+(`.mode-turno` verde / `.mode-bloqueo` rojo).
+
+> ⚠ **Corregido el 2026-12-11.** Este párrafo decía que los eventos *pendientes de confirmar*
+> usaban borde punteado y opacidad reducida mediante una clase propia. **Esa clase no existe
+> en `globals.css`**: los pendientes se dibujan igual que cualquier turno. Cómo se ve cada
+> estado está en *Estados del turno en el calendario*, más abajo.
 
 > ✅ **Resuelto (2026-08-25, migración 048).** La tabla `turnos` tenía además una columna
 > `color` con un default azul en HEX, que **nadie leía**: el color visual siempre lo
 > determinaron las clases de categoría. Se **eliminó la columna** —y el campo del schema de
 > validación, del tipo y del formulario— así que ya no hay dos fuentes de color compitiendo.
 > El sistema de categorías es la **única**.
+
+---
+
+## Calendario del turnero — fechas, día actual y vista mes
+
+Ajustado el **2026-12-08**. Todo vive en el bloque de overrides de FullCalendar de
+`globals.css`.
+
+| Elemento | Estilo | Contraste |
+|---|---|---|
+| Título del calendario (`.fc-toolbar-title`) | texto `--primary` | 5.2:1 sobre `--card` |
+| Franja de encabezados de columna | fondo `--secondary`, texto `--secondary-foreground` | 9.3:1 |
+| Encabezado del día actual (semana y día) | fondo `--primary`, texto `--primary-foreground` | 5.0:1 |
+| Columna o celda del día actual | `--fc-today-bg-color`: primario al 10 % (antes 5 %) | — |
+| Número del día actual (mes) | pastilla `--primary`, texto `--primary-foreground` | 5.0:1 |
+
+- **La franja se pinta en el `<th>` de la sección de encabezado**, no celda por celda, para
+  que sea continua (incluye la celda vacía de la columna de horas). La pista de scroll que
+  FullCalendar reserva a la derecha va del mismo token, para que no corte la franja con
+  barras de scroll clásicas (Windows, Linux).
+- **Vista mes: hasta 4 turnos por día** (`dayMaxEvents: 4`, acotado a `dayGridMonth`). El
+  resto queda detrás del enlace **"+N más"**, que abre un popover con la lista completa del
+  día y scroll propio. ⚠ **Es un número fijo a propósito:** con `true` el límite dependía del
+  alto de la ventana, y en una notebook se veían 1 o 2 turnos por día porque además el enlace
+  consumía un renglón. Con un número, el enlace no cuenta. El costo aceptado: los días
+  cargados hacen crecer su fila, y si el mes no entra, scrollea dentro del calendario.
+- ⚠ **El popover del "+N más" tiene dos trampas** (fondo transparente y z-index por encima
+  del modal): ver `CLAUDE.md` → nota técnica 43.
+- Los textos de los turnos dentro de la columna de hoy siguen por encima de 6:1 con el tinte
+  al 10 %. ⚠ La barra de acento de `recordatorio`, que ya era la excepción aceptada, baja ahí
+  a **2.0:1**: el criterio no cambia (ver *El ícono de categoría NO es decorativo*).
+
+---
+
+## Estados del turno en el calendario
+
+Desde el **2026-12-10** el estado **se ve** en el calendario. Hasta entonces era una
+excepción deliberada (se leía solo abriendo el turno); **esa decisión se revirtió**. Lo que
+**no** cambió: **el color pertenece a la categoría**. El estado se comunica con **ícono y
+palabra**, nunca con un color propio.
+
+Fuente única: `src/constants/turno-estados.ts` (`ESTADO_STYLES`). Aplica solo a los eventos
+de categoría `turno_medico`: cursos, personales, administrativos, recordatorios y bloqueos no
+llevan estado.
+
+| Estado | Ícono (lucide) | ¿Se marca? | ¿Apagado? |
+|---|---|---|---|
+| `pendiente` | `Clock` | No | No |
+| `pendiente_confirmar` | `Clock` | No | No |
+| `confirmado` | `Check` | Sí | No |
+| `presente` | `UserCheck` | Sí | No |
+| `ausente` | `UserX` | Sí | **Sí** |
+| `cancelado` | `Ban` | Sí | **Sí** |
+| `reprogramado` | `CalendarClock` | Sí | **Sí** |
+
+- **Sin marca = sin confirmar.** `pendiente` y `pendiente_confirmar` son el estado de la
+  mayoría de los turnos; etiquetarlos todos sería ruido. Los dos se ven igual.
+- **Semana y día:** ícono + palabra en la **misma línea que el horario**, alineados a la
+  derecha. Es la única línea visible en un turno de 10 minutos, y así el estado nunca empuja
+  el nombre del paciente. Por debajo de `9rem` de ancho de card (ventana angosta, o dos
+  turnos repartiéndose la columna) la palabra se oculta con una container query y queda el
+  ícono.
+- **Mes:** solo el ícono, con `aria-label`.
+- **`title`:** al pasar el mouse aparece "Nombre · Estado", también en los pendientes.
+- **Apagado** = el estado **libera la franja**. No se escribe a mano: se deriva de
+  `OCUPA_LA_FRANJA` (`src/lib/agenda/estados.ts`), la misma fuente que usa el control de
+  solapamiento. Se dibuja como card neutra —fondo `--muted`, texto `--muted-foreground`,
+  barra `--border`— con el nombre **tachado**.
+  ⚠ **No se apaga con opacidad:** bajaría el texto por debajo de 4.5:1.
+- ⚠ **Un turno apagado sigue ocupando su lugar en la pantalla.** El clic sobre ese horario
+  abre ese turno en vez de crear uno nuevo. Por eso su modal ofrece **"Agendar otro turno en
+  este horario"** (ver `CLAUDE.md` → regla de negocio 15).
+
+| Par | Ratio | Umbral |
+|---|---|---|
+| Texto de un turno apagado (`--muted-foreground` sobre `--muted`) | 4.83 | 4.5 ✓ (poca holgura) |
+| Ícono y palabra del estado (texto de la categoría sobre su tinte) | 10.3 (9.0 en la columna de hoy) | 4.5 ✓ |
+| Barra de un turno apagado (`--border` sobre `--muted`) | 1.36 | 3 ✗ |
+| Card apagada contra la grilla (`--muted` sobre `--background`) | 1.07 | 3 ✗ |
+
+Los dos últimos quedan por debajo de 3:1 **a propósito**, con el mismo criterio que el acento
+de `recordatorio`: la información no depende de la barra ni del borde. Está en el texto, en
+el tachado, en el ícono y en el `title`. Si alguna vez la card apagada se pierde a la vista,
+la palanca es la barra (`--muted-foreground` en vez de `--border`). Ratios calculados desde
+los valores OKLCH (2026-12-10), no medidos con el instrumento del 2026-08-25.
+
+---
+
+## Estadísticas
+
+Sección de **solo lectura**, desde el **2026-12-14**. Página de tipo índice. Qué cuenta cada
+número está en `CLAUDE.md` → regla de negocio 16; acá va cómo se ve.
+
+**Orden de la página:** encabezado (el período, en texto, va como descripción) → fila del
+selector → cuatro tarjetas → gráfico → dos bloques lado a lado, "Qué pasó con los turnos" y
+"Pacientes".
+
+- **El selector va en su propia fila, NO dentro del encabezado.** El contenedor del encabezado
+  no reparte su contenido en varias líneas, y con el rango personalizado (lista de períodos,
+  dos fechas, botón y control de agrupación) se desbordaba a ancho de celular.
+- **Control segmentado — patrón nuevo.** Para elegir entre dos o tres opciones cortas y
+  excluyentes (Día / Semana / Mes). Es un contenedor con borde y fondo de card; la opción activa
+  va en primario sólido y las demás en texto secundario. Son botones con `aria-pressed`, dentro
+  de un grupo con nombre. ⚠ **Solo se dibujan las opciones válidas** para el período elegido:
+  una opción que no aplica no se muestra deshabilitada, directamente no está.
+- **Rango personalizado:** dos campos de fecha y un botón "Aplicar". Los campos **no** aplican
+  solos al cambiar: ver `CLAUDE.md` → nota técnica 47.
+- **Tarjetas:** la misma grilla y el mismo molde que las del dashboard. Número grande, una línea
+  de detalle y, si hay con qué comparar, "Período anterior: X".
+  ⚠ **Sin flechas, sin colores de sube o baja y sin variación porcentual:** con números chicos
+  engañan. Los porcentajes van sin decimales, y sin denominador se muestra una raya.
+- **Gráfico — primer uso real de Recharts.** Barras, dos series por intervalo:
+
+  | Serie | Token | Contraste sobre `--card` |
+  |---|---|---|
+  | Turnos agendados | `--chart-1` | 5.2:1 |
+  | Consultas realizadas | `--chart-2` | 3.1:1 (umbral de objeto gráfico: 3, **sin holgura**) |
+
+  Grilla y ejes en `--border` y `--muted-foreground`, tooltip con los tokens de popover, eje
+  vertical solo con enteros, alto fijo de 300 px. ⚠ **Las dos series NO se distinguen entre sí
+  solo por color** (el contraste entre ellas es 1.7:1): se distinguen por la leyenda, por el
+  orden fijo dentro de cada intervalo y por el tooltip, que nombra cada valor. El gráfico entero
+  es una imagen con un texto alternativo que lo resume; la capa de accesibilidad de la librería
+  va apagada, para que un lector de pantalla no recorra barra por barra.
+- **Lista de barras — patrón nuevo, sin librería.** Para repartos de pocas filas. Cada fila
+  lleva ícono (opcional), etiqueta, cantidad y porcentaje, y debajo una barra fina proporcional.
+  **Todas las barras van en primario**; las filas que todavía no son un resultado ("Sin
+  registrar", "Próximos") van en primario atenuado.
+  ⚠ **No se usa un color por fila.** El texto ya dice todo y la barra es un refuerzo (va oculta
+  para lectores de pantalla). Es coherente con la regla del calendario: **el estado no tiene
+  color propio.** Etiquetas e íconos de los estados salen de la fuente única de estados.
+- **Aviso dentro de un bloque:** caja con borde, fondo tenue y texto secundario chico. Hoy lo
+  usa la aclaración de que ausentes y cancelados se registran desde el 11/12/2026.
+- **Estados de la página:** esqueleto mientras carga, que vuelve a aparecer en cada cambio de
+  período; y una card con un texto centrado para "sin datos en el período" y para "no se
+  pudieron cargar".
+
+Ratios calculados desde los valores OKLCH (2026-12-14), no medidos con instrumento.
 
 ---
 
@@ -317,6 +489,19 @@ márgenes automáticos, un bloque ya ocupa el ancho disponible y `max-w-4xl` lo 
   "Volver" y foco visible. No hay otro ícono de volver.
 - **Las acciones van por `children`**, a la derecha. Los badges de estado que antes iban
   pegados al `h1` (por ejemplo "Archivado" o "Anulado") viajan también por ahí.
+- **El encabezado va dentro de un contenedor propio** (desde el **2026-12-08**):
+  `rounded-xl border border-border bg-muted`, con `px-4 py-3` (y `sm:px-5 sm:py-4`). Cambia
+  en todas las páginas a la vez, porque todas comparten el componente. Sobre ese fondo el
+  título da 16.7:1 y la descripción 4.83:1.
+- ⚠ **Sobre ese contenedor, un hover `bg-muted` no se ve.** El enlace "volver" y los botones
+  `outline` y `ghost` que viajan por `children` resaltan en `secondary` /
+  `secondary-foreground` (9.3:1), tanto en hover como con `aria-expanded`. Lo resuelve
+  `PageHeader` con variantes de descendiente sobre `data-variant`; **`ui/button.tsx` no se
+  tocó**, así que fuera del encabezado esos botones siguen igual. Los que traen su propio
+  hover (los destructivos) quedan afuera por construcción y siguen en rojo.
+- ⚠ **El contenedor envuelve al flex del encabezado sin modificarlo.** En las páginas de
+  pantalla completa el alto extra lo absorbe el hijo `flex-1`; la cadena de alturas no se
+  tocó (`CLAUDE.md` → nota técnica 32).
 - **Espaciado vertical canónico: `space-y-6`** (1.5rem) en toda página; las de pantalla
   completa usan `gap-6`, que es lo mismo en forma flex.
 
@@ -362,13 +547,25 @@ que explica por qué borrarla hace lo contrario de lo que parece.
     - ⚠ **Texto secundario sobre fondo tenue: 4.83 contra un umbral de 4.5. Conforme, pero con
       poca holgura.** Si se toca la **paleta neutra**, hay que **volver a medir este par**: son
       0.33 de margen, y un ajuste chico de los neutros puede tumbarlo sin que se note.
+      ⚠ **Desde diciembre de 2026 ese par tiene tres consumidores más:** la descripción y el
+      enlace "volver" del contenedor del título de **toda** página, y el texto de los turnos
+      **apagados** del calendario. Tocar `--muted` o `--muted-foreground` los afecta a todos.
+  - **Mediciones de diciembre de 2026** (sidebar, contenedor del título, fechas del
+    calendario, estados del turno): están en sus secciones, más arriba. Todos los textos
+    pasan; las únicas excepciones nuevas son la barra y el borde de la card apagada, aceptadas
+    con el mismo criterio que el acento de `recordatorio`.
 
 ---
 
 ## Excepciones deliberadas (no son deuda)
 
-Tres cosas que parecen inconsistencias y no lo son. Están acá para que nadie las
+Dos cosas que parecen inconsistencias y no lo son. Están acá para que nadie las
 "arregle" creyendo que quedaron afuera por olvido.
+
+> Hasta el **2026-12-10** había una tercera: que los estados del turno no se distinguieran
+> en el calendario. **Esa decisión se revirtió** —el estado ahora se ve—; la regla vigente
+> está en *Estados del turno en el calendario*. Lo único que sobrevive de aquella excepción
+> es que el estado **no tiene color propio**.
 
 1. **`/verificar/[codigo]` usa paleta cruda de Tailwind** (`slate-*`, `emerald-*`,
    `amber-*`, `red-*`), no los tokens del proyecto. **Es un sistema visual propio y se
@@ -376,11 +573,7 @@ Tres cosas que parecen inconsistencias y no lo son. Están acá para que nadie l
    o un tercero desde el celular, sin sesión y sin contexto de la app—, y funciona. Migrarla
    a tokens la ataría a la identidad de la aplicación sin ganar nada.
 
-2. **Los estados del turno NO se distinguen visualmente en el calendario.** Un turno
-   `cancelado` se dibuja igual que uno `confirmado`. Es una decisión, no una omisión: el
-   estado se lee abriendo el turno. Lo único que colorea un evento es su **categoría**.
-
-3. **Los bloqueos de horario se renderizan como eventos normales**, no como región de fondo
+2. **Los bloqueos de horario se renderizan como eventos normales**, no como región de fondo
    (`display: 'background'` de FullCalendar). En ese modo se verían mejor —una franja a
    ancho completo, sin competir por columna con los turnos— pero **dejarían de ser
    arrastrables y de responder al click**, y el click en el calendario es la **única puerta**

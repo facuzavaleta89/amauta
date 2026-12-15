@@ -1083,6 +1083,249 @@ REVOKE EXECUTE ON FUNCTION public.verificar_documento(text) FROM PUBLIC;
 GRANT  EXECUTE ON FUNCTION public.verificar_documento(text) TO service_role;
 GRANT  EXECUTE ON FUNCTION public.verificar_documento(text) TO postgres;
 
+-- Agregados de la sección /estadisticas. Migración 049 (aplicada el 2026-12-14).
+--   · La ÚNICA función que la app llama como RPC con el cliente de SESIÓN.
+--   · SECURITY INVOKER a propósito: la RLS de `turnos`, `consultas` y `turnos_audit_log`
+--     sigue aplicando, y además cada consulta filtra `medico_id = auth.uid()`.
+--   · Solo el médico titular: cualquier otro rol recibe 42501. EXECUTE revocado de PUBLIC
+--     y de anon; solo `authenticated`.
+--   · Devuelve UN `jsonb` de conteos; los cocientes los arma la app
+--     (`src/lib/estadisticas/metricas.ts`). Qué cuenta cada número: CLAUDE.md → regla 16.
+--   · ⚠ La sesión de Postgres es UTC: todo agrupamiento va sobre
+--     `columna AT TIME ZONE 'America/Argentina/Buenos_Aires'`.
+--   · ⚠ `v_piso` (año 2000) va atada a `FECHA_MINIMA_PERSONALIZADO` de
+--     `src/lib/estadisticas/periodo.ts`. Ver CLAUDE.md → nota técnica 47.
+--   · ⚠ NO está en `000_baseline.sql`: es posterior. Entorno nuevo = baseline + 049.
+--   El encabezado completo, con los porqués, está en el archivo de la migración.
+CREATE OR REPLACE FUNCTION public.estadisticas_consultorio(
+  p_desde        timestamptz,
+  p_hasta        timestamptz,
+  p_granularidad text
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+SECURITY INVOKER
+SET search_path = public
+AS $$
+DECLARE
+  v_medico     uuid := auth.uid();
+  v_tz         constant text := 'America/Argentina/Buenos_Aires';
+  -- Piso de "todo el historial": ver el encabezado (dato corrupto del año 0006).
+  v_piso       constant timestamptz := '2000-01-01 00:00:00+00';
+  v_desde      timestamptz := p_desde;
+  v_trunc      text;
+  v_paso       interval;
+  v_ini        timestamp;   -- inicio (local AR) del primer intervalo
+  v_fin        timestamp;   -- inicio (local AR) del último intervalo
+  v_intervalos integer;
+  v_resultado  jsonb;
+BEGIN
+  -- ── Autorización ──────────────────────────────────────────────────────────
+  IF v_medico IS NULL OR public.get_user_role(v_medico) IS DISTINCT FROM 'medico' THEN
+    RAISE EXCEPTION 'Solo el médico titular puede ver las estadísticas'
+      USING ERRCODE = '42501';
+  END IF;
+
+  -- ── Validaciones ──────────────────────────────────────────────────────────
+  IF p_granularidad IS NULL OR p_granularidad NOT IN ('dia', 'semana', 'mes') THEN
+    RAISE EXCEPTION 'Granularidad inválida: %', p_granularidad
+      USING ERRCODE = '22023';
+  END IF;
+
+  IF p_hasta IS NULL THEN
+    RAISE EXCEPTION 'p_hasta es obligatorio' USING ERRCODE = '22004';
+  END IF;
+
+  v_trunc := CASE p_granularidad WHEN 'dia' THEN 'day' WHEN 'semana' THEN 'week' ELSE 'month' END;
+  v_paso  := CASE p_granularidad WHEN 'dia' THEN interval '1 day'
+                                 WHEN 'semana' THEN interval '1 week'
+                                 ELSE interval '1 month' END;
+
+  -- ── p_desde NULL = todo el historial ──────────────────────────────────────
+  -- El instante más antiguo entre los turnos médicos y las consultas finalizadas
+  -- del tenant. Solo se miran filas ANTERIORES a p_hasta: un tenant cuyos únicos
+  -- datos son turnos futuros no tiene historial que mostrar en este período.
+  -- Y solo filas desde v_piso: una fecha corrupta (año 0006) no fija el inicio.
+  IF v_desde IS NULL THEN
+    SELECT min(x) INTO v_desde
+    FROM (
+      SELECT min(t.fecha_inicio) AS x
+      FROM public.turnos t
+      WHERE t.medico_id = v_medico
+        AND t.categoria = 'turno_medico'
+        AND t.fecha_inicio < p_hasta
+        AND t.fecha_inicio >= v_piso
+      UNION ALL
+      SELECT min(c.fecha_hora)
+      FROM public.consultas c
+      WHERE c.medico_id = v_medico
+        AND c.estado = 'finalizada'
+        AND c.fecha_hora < p_hasta
+        AND c.fecha_hora >= v_piso
+    ) s;
+
+    -- Sin datos: ceros y serie vacía. `desde` va NULL (no hay instante efectivo).
+    IF v_desde IS NULL THEN
+      RETURN jsonb_build_object(
+        'desde', NULL,
+        'hasta', p_hasta,
+        'granularidad', p_granularidad,
+        'turnos', jsonb_build_object('total', 0, 'por_estado', '[]'::jsonb, 'reprogramados', 0),
+        'consultas', jsonb_build_object('total', 0),
+        'pacientes', jsonb_build_object(
+          'atendidos', 0, 'nuevos', 0, 'recurrentes', 0, 'una_vez', 0, 'mas_de_una', 0
+        ),
+        'serie', '[]'::jsonb
+      );
+    END IF;
+  END IF;
+
+  IF v_desde >= p_hasta THEN
+    RAISE EXCEPTION 'El período es vacío: desde debe ser anterior a hasta'
+      USING ERRCODE = '22023';
+  END IF;
+
+  -- ── Tope de intervalos ────────────────────────────────────────────────────
+  -- Se calcula aritméticamente ANTES de generar la serie, para no materializar
+  -- un generate_series enorme solo para rechazarlo.
+  v_ini := date_trunc(v_trunc, v_desde AT TIME ZONE v_tz);
+  v_fin := date_trunc(v_trunc, (p_hasta - interval '1 microsecond') AT TIME ZONE v_tz);
+
+  v_intervalos := CASE p_granularidad
+    WHEN 'dia'    THEN (v_fin::date - v_ini::date) + 1
+    WHEN 'semana' THEN (v_fin::date - v_ini::date) / 7 + 1
+    ELSE ((extract(year FROM v_fin) - extract(year FROM v_ini)) * 12
+          + (extract(month FROM v_fin) - extract(month FROM v_ini)))::integer + 1
+  END;
+
+  IF v_intervalos > 400 THEN
+    RAISE EXCEPTION 'El período tiene % intervalos; el máximo es 400', v_intervalos
+      USING ERRCODE = '22023';
+  END IF;
+
+  -- ── Cálculo ───────────────────────────────────────────────────────────────
+  -- ⚠ El bloque entre los marcadores es UNA sola consulta que solo depende de
+  -- v_medico, v_desde, p_hasta, p_granularidad, v_trunc, v_paso y v_tz. Se
+  -- validó contra la base sustituyendo esas variables por literales.
+  -- >>> CALCULO
+  WITH
+  t AS (
+    SELECT t.estado::text AS estado,
+           t.fecha_inicio < now() AS pasado,
+           date_trunc(v_trunc, t.fecha_inicio AT TIME ZONE v_tz)::date AS intervalo
+    FROM public.turnos t
+    WHERE t.medico_id = v_medico
+      AND t.categoria = 'turno_medico'
+      AND t.fecha_inicio >= v_desde
+      AND t.fecha_inicio <  p_hasta
+  ),
+  c AS (
+    SELECT c.paciente_id,
+           date_trunc(v_trunc, c.fecha_hora AT TIME ZONE v_tz)::date AS intervalo
+    FROM public.consultas c
+    WHERE c.medico_id = v_medico
+      AND c.estado = 'finalizada'
+      AND c.fecha_hora >= v_desde
+      AND c.fecha_hora <  p_hasta
+  ),
+  por_estado AS (
+    SELECT coalesce(
+             jsonb_agg(jsonb_build_object('estado', estado, 'pasado', pasado, 'cantidad', cantidad)
+                       ORDER BY estado, pasado),
+             '[]'::jsonb) AS lista
+    FROM (SELECT estado, pasado, count(*)::integer AS cantidad
+          FROM t GROUP BY estado, pasado) x
+  ),
+  reprog AS (
+    SELECT count(DISTINCT a.detalle -> 'antes' ->> 'id')::integer AS n
+    FROM public.turnos_audit_log a
+    WHERE a.medico_id = v_medico
+      AND a.accion = 'reprogramado'
+      AND a.detalle -> 'despues' ->> 'categoria' = 'turno_medico'
+      AND (a.detalle -> 'antes' ->> 'fecha_inicio')::timestamptz >= v_desde
+      AND (a.detalle -> 'antes' ->> 'fecha_inicio')::timestamptz <  p_hasta
+      AND ((a.detalle -> 'antes'   ->> 'fecha_inicio')::timestamptz AT TIME ZONE v_tz)::date
+       <> ((a.detalle -> 'despues' ->> 'fecha_inicio')::timestamptz AT TIME ZONE v_tz)::date
+  ),
+  historia AS (
+    -- Una fila por paciente con alguna consulta finalizada en toda la historia.
+    SELECT h.paciente_id,
+           min(h.fecha_hora) AS primera,
+           count(*) FILTER (WHERE h.fecha_hora < p_hasta) AS hasta_fin,
+           bool_or(h.fecha_hora >= v_desde AND h.fecha_hora < p_hasta) AS en_periodo
+    FROM public.consultas h
+    WHERE h.medico_id = v_medico
+      AND h.estado = 'finalizada'
+    GROUP BY h.paciente_id
+  ),
+  pac AS (
+    SELECT count(*) FILTER (WHERE en_periodo)::integer AS atendidos,
+           count(*) FILTER (WHERE en_periodo AND primera >= v_desde)::integer AS nuevos,
+           count(*) FILTER (WHERE en_periodo AND hasta_fin = 1)::integer AS una_vez,
+           count(*) FILTER (WHERE en_periodo AND hasta_fin >= 2)::integer AS mas_de_una
+    FROM historia
+  ),
+  intervalos AS (
+    SELECT gs::date AS intervalo
+    FROM generate_series(
+      date_trunc(v_trunc, v_desde AT TIME ZONE v_tz),
+      date_trunc(v_trunc, (p_hasta - interval '1 microsecond') AT TIME ZONE v_tz),
+      v_paso
+    ) gs
+  ),
+  serie AS (
+    SELECT coalesce(
+             jsonb_agg(jsonb_build_object(
+               -- El primer intervalo puede empezar antes del período (una semana
+               -- que arranca el lunes anterior): se etiqueta con el día en que
+               -- el período empieza de verdad.
+               'desde', to_char(greatest(i.intervalo, (v_desde AT TIME ZONE v_tz)::date), 'YYYY-MM-DD'),
+               'turnos', coalesce(tn.n, 0),
+               'consultas', coalesce(cn.n, 0)
+             ) ORDER BY i.intervalo),
+             '[]'::jsonb) AS lista
+    FROM intervalos i
+    LEFT JOIN (SELECT intervalo, count(*)::integer AS n FROM t GROUP BY intervalo) tn
+           ON tn.intervalo = i.intervalo
+    LEFT JOIN (SELECT intervalo, count(*)::integer AS n FROM c GROUP BY intervalo) cn
+           ON cn.intervalo = i.intervalo
+  )
+  SELECT jsonb_build_object(
+    'desde', v_desde,
+    'hasta', p_hasta,
+    'granularidad', p_granularidad,
+    'turnos', jsonb_build_object(
+      'total', (SELECT count(*)::integer FROM t),
+      'por_estado', (SELECT lista FROM por_estado),
+      'reprogramados', (SELECT n FROM reprog)
+    ),
+    'consultas', jsonb_build_object('total', (SELECT count(*)::integer FROM c)),
+    'pacientes', (
+      SELECT jsonb_build_object(
+        'atendidos', atendidos,
+        'nuevos', nuevos,
+        'recurrentes', atendidos - nuevos,
+        'una_vez', una_vez,
+        'mas_de_una', mas_de_una
+      ) FROM pac
+    ),
+    'serie', (SELECT lista FROM serie)
+  )
+  -- <<< CALCULO
+  INTO v_resultado;
+
+  RETURN v_resultado;
+END;
+$$;
+
+COMMENT ON FUNCTION public.estadisticas_consultorio(timestamptz, timestamptz, text) IS
+  'Agregados de la sección /estadisticas (solo médico titular). Período semiabierto [p_desde, p_hasta); p_desde NULL = todo el historial. Agrupa en zona America/Argentina/Buenos_Aires. Migración 049.';
+
+REVOKE EXECUTE ON FUNCTION public.estadisticas_consultorio(timestamptz, timestamptz, text) FROM PUBLIC, anon;
+GRANT  EXECUTE ON FUNCTION public.estadisticas_consultorio(timestamptz, timestamptz, text) TO authenticated;
+
+
 
 -- ┌──────────────────────────────────────────────────────────────────────────┐
 -- │ TRIGGERS                                                                   │

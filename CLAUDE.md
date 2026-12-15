@@ -17,6 +17,28 @@ difusión, notas y mensajería interna. Dos roles (médico titular y asistentes)
 permisos granulares. **Estado: v1.0 deployada y funcional** (faltan pulidos finales,
 ver `PENDIENTES.md`).
 
+> ⚠⚠ **LA BASE DE PRODUCCIÓN TIENE PACIENTES REALES desde septiembre de 2026** (confirmado
+> el 2026-12-08). Tres consecuencias para cualquier trabajo sobre el repo:
+> - **No hay un proyecto Supabase de desarrollo separado** (verificado el 2026-12-03: la
+>   organización tiene un solo proyecto `amauta`). Toda prueba manual va con una **cuenta y
+>   un paciente de prueba**, y una consulta **finalizada no se puede borrar** (regla 1).
+> - **Toda migración toca historia clínica real**: verificación previa de solo lectura,
+>   siempre.
+> - **La migración de región sigue pendiente** y era el bloqueante previo a cargar pacientes
+>   reales: ver `PENDIENTES.md` → Bloque B → *Residencia de datos*.
+>
+> **Qué es real y qué no (aclarado el 2026-12-14):** los datos reales son los de **un solo
+> consultorio**, el del único médico que hoy usa la app de verdad. **Los demás consultorios
+> (tenants) son cuentas de prueba** de desarrollo, y conviven en la misma base. Dos
+> consecuencias: un conteo **global** mezcla datos reales y de prueba (para dimensionar algo
+> real hay que filtrar por ese consultorio), y un dato raro en otro tenant es casi seguro una
+> prueba, no un problema de un médico.
+>
+> **Hoja de ruta vigente (diciembre de 2026):** 1) estética y funciones chicas —✅ hecho—,
+> 2) secciones nuevas —🔶 Estadísticas en curso; después Métricas del paciente y
+> Contabilidad—, 3) generalización a otras profesiones de la salud. El detalle está en
+> `PENDIENTES.md` → *Hoja de ruta*.
+
 ---
 
 ## Stack
@@ -52,6 +74,7 @@ Node LTS 20+. Tailwind v4 se configura en `src/app/globals.css` con `@theme`
       layout.tsx     → guard: getUser() → carga profile → onboarding si falta medico_id
       /dashboard /pacientes /turnero /pedidos /certificados /difusion
       /recetas /perfil /notas /mensajes /notificaciones /sin-acceso
+      /estadisticas  → solo médico, solo lectura (regla 16)
     /api             → Route Handlers (CRUD, PDF, cron, difusión)
     /onboarding      → flujo de vinculación de asistentes
     /verificar/[codigo] → verificación pública de documentos por QR (sin login)
@@ -61,15 +84,19 @@ Node LTS 20+. Tailwind v4 se configura en `src/app/globals.css` con `@theme`
     /layout          → layout-shell, sidebar, header, breadcrumb, notificaciones
     /shared          → reutilizables (qr-verificacion, page-header…)
     /pacientes /turnero /pedidos /certificados /difusion /perfil
-    /mensajes /notas /notificaciones /dashboard /recetas
+    /mensajes /notas /notificaciones /dashboard /recetas /estadisticas
   /constants         → nav-items.ts (navegación por rol+permiso),
                        turno-categorias.ts (fuente única de etiqueta/ícono/color de categoría),
+                       turno-estados.ts (fuente única de etiqueta/ícono de ESTADO del turno — regla 15),
                        difusion.ts (DIFUSION_LIMITE_DIARIO, compartida cliente/servidor)
   /contexts          → permisos-context.tsx (+ MensajesContext para badge no leídos)
   /hooks             → use-view-mode.ts (preferencia mosaico/lista; los 4 stubs se eliminaron)
   /lib
     /supabase        → client.ts (browser) · server.ts (RSC/actions) · admin.ts (service role, bypass RLS)
     /agenda          → solapamiento.ts (criterio ÚNICO de "franja ocupada" — ver nota 23)
+                       estados.ts (módulo NEUTRO: qué estados ocupan la franja — ver nota 23)
+    /estadisticas    → periodo.ts (de la URL a los instantes AR del período) ·
+                       metricas.ts (cocientes y filas que muestra la pantalla) — regla 16
     /pdf /email /whatsapp /validations (schemas Zod) /utils · rate-limit.ts
   /types             → tipos por dominio + index.ts (barrel). Ver sección Tipos.
   proxy.ts           → middleware de Next (⚠ NO crear middleware.ts, ver nota 8)
@@ -109,7 +136,9 @@ resuelve el tenant del usuario actual.
 
 Funciones SQL clave: `get_medico_id()`, `get_user_role()`, `get_user_medico_id()`,
 `check_permiso(user_id, permiso)`, `verificar_documento(codigo)`, `set_updated_at()`,
-`handle_new_user()`, `log_turno_cambio()`.
+`handle_new_user()`, `log_turno_cambio()`, y **`estadisticas_consultorio(p_desde, p_hasta,
+p_granularidad)`** (migración 049): la **única** función que la app llama como RPC con el
+cliente de **sesión** — ver regla de negocio 16 y nota técnica 46.
 
 ---
 
@@ -437,6 +466,100 @@ Funciones SQL clave: `get_medico_id()`, `get_user_role()`, `get_user_medico_id()
       autorización real la hacen el endpoint (403) y la RLS `pacientes_insert`. ⚠ El buscador, en
       cambio, exige **`ver_pacientes`** — son **dos permisos independientes**, y de ahí sale el
       hueco anotado en `PENDIENTES.md` (un asistente sin `ver_pacientes` nunca llega al botón).
+15. **Estados del turno: se ven, se marcan con un clic, y un turno se CANCELA, no se borra**
+    (diciembre de 2026). El estado solo tiene sentido para la categoría `turno_medico`: es el
+    único caso donde se dibuja en el calendario y donde el modal ofrece acciones.
+    - **"Cancelar turno" es la acción habitual cuando un paciente cancela.** Deja el turno en
+      `cancelado` (queda en la agenda, apagado, y en `turnos_audit_log`) y **libera la franja**.
+      **"Eliminar" queda para turnos cargados por error**: en `turno_medico` es un botón
+      secundario y su diálogo explica la diferencia. **Por qué:** hasta diciembre de 2026 la
+      costumbre era borrar —al 2026-12-03 el registro de auditoría tenía **25 turnos
+      eliminados**, y en la tabla había **1 solo turno cancelado y cero ausentes o presentes**—,
+      así que las estadísticas de cancelados y ausentes **no tenían datos**. Existen
+      recién desde el día en que empezaron a marcarse; lo anterior no es recuperable.
+    - **`confirmado` significa que alguien confirmó con el paciente.** Por eso el turno que el
+      sistema agenda al finalizar una consulta nace en **`pendiente`** (antes nacía
+      `confirmado`). Sin backfill: los turnos previos no se tocaron. Ver nota técnica 22.
+    - **Estados que LIBERAN la franja: `cancelado`, `ausente` y `reprogramado`.** La fuente
+      única es `OCUPA_LA_FRANJA` (`src/lib/agenda/estados.ts`), y de ahí salen el control de
+      solapamiento, el `apagado` visual del calendario y las acciones del modal. Un turno en
+      uno de esos estados **se edita y se mueve libremente**; **reactivarlo exige que la franja
+      siga libre** (409 con mensaje propio). Ver nota técnica 23.
+    - **Acciones rápidas del modal** (PATCH con solo `{ estado }`; dependen del estado
+      **guardado**, no del selector):
+      | Estado guardado | Acciones |
+      |---|---|
+      | Ocupa la franja | Confirmar · Llegó · No vino · Cancelar turno |
+      | No la ocupa | Reactivar turno (vuelve a `pendiente`) · Agendar otro turno en este horario |
+      - **"Llegó" y "No vino" solo aparecen si el día del turno, en zona AR, es hoy o
+        anterior.** En un turno futuro solo tienen sentido Confirmar y Cancelar.
+      - **"Confirmar" no se ofrece** sobre un turno ya `confirmado` ni sobre uno `presente`
+        (bajarlo de presente a confirmado no tiene sentido).
+      - **Se desactivan con cambios sin guardar** en el formulario, con un aviso: la acción
+        manda solo el estado y descartaría lo editado. Ver nota técnica 44.
+      - **Exigen `gestionar_turnos`**; sin el permiso la fila se ve deshabilitada. Es solo UX:
+        la autorización real la hacen el endpoint y la RLS `turnos_update`.
+      - El selector "Estado" del formulario **se conserva**, para los casos que las acciones
+        no cubren.
+    - **"Agendar otro turno en este horario" existe porque un turno apagado sigue ocupando su
+      lugar en la PANTALLA**: el clic sobre ese horario abre ese turno en vez de crear uno. El
+      botón pasa el modal a "nuevo turno" con las mismas fechas, sin cerrarlo (nota técnica 40).
+    - **Los cancelados quedan A LA VISTA**, apagados y tachados; no se ocultan. Si en ese
+      horario se agenda otro turno, los dos se reparten el ancho de la columna.
+    - **`reprogramado` no tiene acción rápida.** Mover un turno ya queda registrado solo en
+      `turnos_audit_log` (acción `'reprogramado'`); marcarlo a mano no aporta. Sigue en el
+      selector.
+    - **`pendiente` y `pendiente_confirmar` se ven igual** en el calendario: sin marca. En la
+      base siguen siendo dos valores distintos.
+    - **El turno de control dura 30 minutos** (`DURACION_TURNO_CONTROL_MS`, antes 10). A futuro
+      será un ajuste por profesional: no escribir el valor a mano en ningún otro lado.
+    - Cómo se dibuja cada estado: `DESIGN.md` → *Estados del turno en el calendario*.
+16. **Estadísticas: qué cuenta cada número** (diciembre de 2026). La sección `/estadisticas` es
+    **solo para el médico** y de **solo lectura**. Todos los conteos salen de **una** función de
+    la base, `estadisticas_consultorio` (migración 049); la pantalla solo arma los cocientes
+    (`lib/estadisticas/metricas.ts`). ⚠ Estas definiciones son **decisiones de producto**:
+    cambiar una cambia lo que el médico lee.
+    - **Período:** semiabierto `[desde, hasta)`, con los límites en **medianoche de Argentina**.
+      "Este mes" y "Este año" son el mes o el año calendario **completo** (incluyen los días
+      que faltan); "Últimos 3 meses" son hoy y los 89 días anteriores; "Todo el historial"
+      arranca en el dato más antiguo del consultorio. El período vive en la **URL**.
+    - **Turnos** = solo categoría `turno_medico`, por `fecha_inicio`, **en cualquier estado**.
+      Un cancelado también fue un turno agendado; el desglose está en "Qué pasó con los
+      turnos", cuyas filas **suman el total**.
+    - **Atendido = consulta `finalizada`**, por `fecha_hora`. **No** es el estado `presente` del
+      turno: ese estado se usa recién desde el 2026-12-11 y nadie garantiza que se marque.
+      ⚠ El dashboard cuenta "Consultas este mes" con **otro criterio** (por `created_at` y en
+      cualquier estado): los dos números pueden no coincidir. Anotado en `PENDIENTES.md`.
+    - **Reatención** = de los pacientes atendidos en el período, el porcentaje que tiene **2 o
+      más** consultas finalizadas en toda su historia, hasta el final del período. Con "Todo el
+      historial" es "cuántos volvieron".
+    - **Paciente nuevo** = su primera consulta finalizada cae dentro del período. **Recurrente**
+      = el resto de los atendidos.
+    - **Ausentismo** = ausentes ÷ turnos **ya pasados** que no se cancelaron (estados
+      `pendiente`, `confirmado`, `pendiente_confirmar`, `presente` y `ausente`).
+      **Por qué ese denominador y no "presentes + ausentes":** lo esperable es que se marque al
+      que no vino y que al que vino se le abra una consulta sin tocar el turno; con el otro
+      denominador eso daría 100 %. ⚠ La contracara: si nadie marca ausentes, da 0 %. Por eso la
+      tarjeta muestra los conteos ("0 ausentes de 24 turnos ya pasados") y no solo el porcentaje.
+    - **Reprogramado** = turno movido a **otro día** (día en zona AR), contado **una vez por
+      turno**, leído de `turnos_audit_log`. Mover la hora dentro del mismo día **no cuenta**: al
+      2026-12-14, 33 de los 64 movimientos de turnos médicos registrados eran eso. Se atribuye
+      al período en el que el turno **estaba** agendado, y va **fuera** de la suma del desglose.
+      ⚠ No es el **estado** `reprogramado`, que casi no se usa y aparece como fila propia solo
+      si hay alguno.
+    - **"Sin registrar" y "Próximos":** turnos en `pendiente`, `confirmado` o
+      `pendiente_confirmar`, según ya hayan pasado o no.
+    - **Cancelados y ausentes existen desde el 2026-12-11** (regla 15). Un período que empieza
+      antes muestra un aviso que lo dice.
+    - **Comparación con el período anterior:** se muestra el **valor** anterior, sin flechas ni
+      variación porcentual. Con los números de un consultorio unipersonal, un "+100 %" es pasar
+      de 1 a 2.
+    - **Los asistentes no entran.** No existe un permiso para delegarlo; crearlo exige columna
+      en `profiles`, una rama más en `check_permiso()` y tipos. La función de la base lo
+      vuelve a exigir: no alcanza con ocultar el ítem del menú.
+    - **Todavía no está:** elegir qué bloques se ven e imprimir (rama siguiente), ni las
+      métricas por paciente. Ver `PENDIENTES.md` → *Hoja de ruta*.
+    - Cómo se ve: `DESIGN.md` → *Estadísticas*.
 
 ---
 
@@ -879,8 +1002,49 @@ cuatro tocó la base**: no hay migración nueva, y la última aplicada sigue sie
    límite de 100** ni el `enviado_at` de auditoría del insert, que escribe *"ahora"* en un
    `timestamptz` y **es correcto**.
 
+**TURNERO Y COLORES — seis ramas, SIN migración** (2026-12-08 al 2026-12-11). Es el paso 1 de
+la hoja de ruta de diciembre (`PENDIENTES.md` → *Hoja de ruta*). ⚠ **Ninguna tocó la base**: la
+última migración aplicada sigue siendo la **048**.
+1. **Turno de control de 30 minutos** (`feat/turno-control-30min`). `DURACION_TURNO_CONTROL_MS`
+   pasó de 10 a 30. Una sola constante, cuatro consumidores, sin tocar turnos existentes.
+   ⚠ Con 30 minutos el rechazo por solapamiento al finalizar una consulta es más probable.
+2. **Vista mes con límite** (`feat/turnero-mes-limite-eventos`). `dayMaxEvents: 4` acotado a
+   `dayGridMonth`, y el popover del "+N más" con fondo sólido, z-index por debajo del modal y
+   scroll propio. Ver **nota técnica 43**.
+3. **Colores** (`feat/colores-sidebar-titulo-calendario`). Sidebar un tono más oscuro,
+   contenedor propio para el encabezado de toda página, fechas del calendario en verde y día
+   actual más marcado. De paso se corrigieron **tres pares que ya estaban por debajo de 4.5:1**
+   (ítem activo del sidebar y las iniciales de los dos avatares). Todo en `DESIGN.md`.
+4. **El estado del turno se ve en el calendario** (`feat/turnero-estado-visible`). Revierte
+   una decisión escrita. Nuevo `constants/turno-estados.ts`, que unificó las etiquetas que el
+   modal y el dashboard tenían duplicadas (y el dashboard no contemplaba
+   `pendiente_confirmar`).
+5. **Reglas de estado en el servidor** (`fix/turnero-reglas-estado-servidor`). Nuevo módulo
+   neutro `lib/agenda/estados.ts`; el PATCH del turnero decide con el estado **efectivo**
+   (un turno que no ocupa la franja no chequea solapamiento; reactivarlo, sí); y el turno
+   `desde_hc` nace `pendiente`. Ver **notas técnicas 22 y 23**.
+6. **Acciones rápidas y cancelar en vez de borrar**
+   (`feat/turnero-acciones-rapidas-estado`). Ver **regla de negocio 15** y **nota técnica 44**.
+   De paso: el dropdown de pacientes ya no se abre solo al editar un turno.
+
+⚠ **Cambió el flujo de documentación** en esta tanda: ver *Documentación del proyecto*.
+
+**ESTADÍSTICAS — rama 1 de 2, CON migración 049** (2026-12-14). Paso 2 de la hoja de ruta.
+- **`feat/estadisticas-seccion`.** Sección nueva `/estadisticas`, solo para el médico y de solo
+  lectura: selector de período, cuatro tarjetas, gráfico de turnos y consultas (**primer uso
+  real de `recharts`**), "Qué pasó con los turnos" y "Pacientes".
+- **Migración 049, aplicada el 2026-12-14.** Crea **solo** la función
+  `estadisticas_consultorio`; no toca tablas ni datos. Verificado después de aplicarla: existe
+  en la base, es `SECURITY INVOKER` y solo `authenticated` puede ejecutarla.
+- **Antes de aplicarla** los totales de la función se recalcularon aparte, con consultas
+  independientes contra la base, y coincidieron (turnos, consultas, pacientes atendidos y
+  pacientes con más de una consulta, para un mes y para todo el historial).
+- Ver **regla de negocio 16** y **notas técnicas 46 y 47**.
+- **Falta la rama 2:** menú "Personalizar" (mostrar u ocultar bloques) e imprimir.
+
 **Pendiente:** ver `PENDIENTES.md` (pulidos finales en tres bloques: Funcional,
-Seguridad, Estético), el bucket **`difusion`** (aún no creado; `documentos` y `estudios`
+Seguridad, Estético), la **migración de región de Supabase** (⚠ ya hay pacientes reales
+cargados), el bucket **`difusion`** (aún no creado; `documentos` y `estudios`
 ya existen por migración), el **opt-out de difusión** (Ley 25.326, bloqueante de go-live), la
 **Fase 2 de la CSP** (⏸ **CONGELADA** desde el 2026-08-25 — la bloquean **dos** cosas
 independientes, y una de ellas dejaría `/login` inaccesible; ver nota 17) y la sección "Recetas"
@@ -903,6 +1067,15 @@ solo se envía por email).
 - **`schema.sql`** — snapshot del esquema en un solo archivo, con los porqués al lado de cada objeto. ⚠ **DERIVADO, no autoridad:** se mantiene **a mano**, así que puede tener errores (ya los tuvo). Ante una diferencia manda el baseline; ante una duda real, la base viva. Sirve para **entender** el modelo, no para probar que algo *es* así.
 - **`PENDIENTES.md`** — tareas de pulido (Funcional / Seguridad / Estético) con ubicaciones en el código.
 - **`src/types/`** — tipos por dominio + `index.ts` (barrel). Deriva del esquema; **no** hay tipos autogenerados por Supabase.
+
+> **Cómo se mantiene esta documentación (desde el 2026-12-11).** Se actualiza **en cada
+> rama**, no al cierre del grupo: después de verificar el cambio en el navegador y de
+> commitear el código, se escriben `CLAUDE.md`, `DESIGN.md` y `PENDIENTES.md` y van en un
+> **segundo commit `docs:`** de la misma rama, antes del push. Los escribe Claude (chat)
+> directamente sobre la carpeta del repo, a partir del código ya mergeable y de
+> `RESPUESTA.md`. **El código lo sigue editando solo Claude Code**, y los comandos de git los
+> sigue corriendo Facu. Las consignas a Claude Code siguen diciendo "no tocar la
+> documentación": no es que no se documente, es que lo hace otro.
 
 ---
 
@@ -954,6 +1127,7 @@ organización** (no consolidar en un archivo, no crear uno por entidad).
 | `notificacion.ts` | `Notificacion`, `NotificacionTipo`, `NotificacionTipoValor`, `ItemPendiente`, `ITEM_TYPE_SOLICITUD`, **`SolicitudPendientePayload`** + el type-guard **`esPayloadSolicitud`** (lo produce `obtenerSolicitudesPendientes()` y lo consume el badge) |
 | `difusion.ts` | `DifusionPost` (+`Insert`/`Update`), `DifusionEstado`, `DifusionCanal`, `DifusionEnvio` (+`Insert`) |
 | `nota.ts` | `Nota` (+`Insert`/`Update`) |
+| `estadisticas.ts` | `EstadisticasConsultorio` (⚠ la forma del **`jsonb`** que devuelve la RPC, **no** una fila de tabla), `EstadisticasPorEstado`, `EstadisticasIntervalo`, `Granularidad`, `PeriodoClave`. Se valida en el servidor con `estadisticasConsultorioSchema` (`lib/validations/estadisticas.schema.ts`), que está anotado con el tipo: si uno cambia y el otro no, deja de compilar |
 | `index.ts` | **barrel** — solo `export *`, sin declaraciones propias |
 
 **Trampas al buscar:** el nombre del archivo **no siempre coincide** con la entidad —`Certificado`,
@@ -992,6 +1166,10 @@ todos nacieron de encontrar el mismo criterio duplicado y divergido en varios ar
 | **`formatParaInputAR`** | `src/lib/utils/format-date.ts` | La otra mitad del par: instante → string `"YYYY-MM-DDTHH:mm"` para un `<input type="datetime-local">`, en zona AR. ⚠ **No se toca sola**: convertir un solo lado del par corrompe datos en silencio. Ver **nota técnica 25** |
 | **`verificarPacienteDelTenant`**, tipo `PacienteVerificado` | `src/lib/pacientes/verificar-paciente.ts` | ¿El `paciente_id` que mandó el cliente es de ESTE tenant y admite escritura? ⚠ **Ni la RLS ni la FK lo validan.** Admin client + `.eq('creado_por', …)`; devuelve una unión discriminada con `motivo` (404 vs 409). Módulo **solo-servidor**. Ver **nota técnica 42** |
 | `buscarSolapamientos` | `src/lib/agenda/solapamiento.ts` | Criterio ÚNICO de "franja ocupada" de la agenda. Ver **nota técnica 23** |
+| **`OCUPA_LA_FRANJA`**, **`estadoOcupaFranja`** | `src/lib/agenda/estados.ts` | Qué estados de turno ocupan la franja. Módulo **NEUTRO** (sin imports de servidor ni de íconos) porque lo consumen las dos puntas: `solapamiento.ts`, el PATCH del turnero, `constants/turno-estados.ts` y el modal. `Record` exhaustivo: un estado nuevo no compila hasta clasificarlo. Ver **nota técnica 23** |
+| **`ESTADO_STYLES`**, **`ESTADOS`**, **`estadoStyle`** | `src/constants/turno-estados.ts` | Fuente ÚNICA de etiqueta, ícono, `mostrarEnCalendario` y `apagado` de cada estado de turno. La usan el calendario, el selector y las acciones rápidas del modal, y el dashboard. ⚠ `apagado` **se deriva** de `OCUPA_LA_FRANJA`, no se escribe a mano. Ver **regla de negocio 15** |
+| **`resolverPeriodo`**, `describirRango`, `diaLargo` | `src/lib/estadisticas/periodo.ts` | De los parámetros de la URL de `/estadisticas` a los **instantes** que recibe la RPC. Puro, sin I/O: recibe "hoy" como parámetro para poder probarlo. La aritmética de días va con `Date.UTC` (no depende de la zona del runtime) y los límites con `parseFechaHoraAR`. Acá vive `FECHA_MINIMA_PERSONALIZADO`, que va **atada** a `v_piso` de la 049 (nota 47). Ver **regla de negocio 16** |
+| **`ausentismo`**, `conteoAusentismo`, `reatencion`, `resultadosTurnos`, `formatPorcentaje` | `src/lib/estadisticas/metricas.ts` | Cocientes y filas que muestra `/estadisticas`, derivados de los conteos crudos de la RPC. El porcentaje y el texto de la tarjeta de ausentismo salen del **mismo** numerador y denominador. Acá vive `INICIO_REGISTRO_ESTADOS` |
 | **`sanitizarTextoBusqueda`** | `src/lib/validations/shared.ts` | Criterio ÚNICO para meter el `?q=` de una búsqueda dentro de un `ilike`: `trim` → `slice(maxLen)` → escape de `%`, `_` y `\`. ⚠ **El escapado va DESPUÉS del recorte de longitud**: al revés, el corte puede partir al medio un par `\%` y dejar un backslash colgado. Lo usan los **4** buscadores por nombre/DNI (`/pacientes`, `GET /api/pacientes`, `/pedidos`, `/certificados`). ⚠ El resultado es para el **patrón**, no para la UI: el texto escapado no vuelve a pantalla (los llamadores mantienen el `q` crudo aparte), y no sirve para un `eq`/`in`/`fts` |
 | `BotonCrearConPermiso` | `src/components/shared/boton-crear-con-permiso.tsx` | Botón de acción que se **deshabilita** (en vez de rebotar contra `/sin-acceso`) cuando falta el permiso. Client Component: lee del `PermisosProvider`, así que sirve en páginas Server que **no** consultan `profiles`, sin agregarles una query. Es **solo UX** — la autorización real la hacen la página destino y el endpoint |
 
@@ -1021,14 +1199,16 @@ todos nacieron de encontrar el mismo criterio duplicado y divergido en varios ar
    el mismo error estaba copiado en `schema.sql`. Los dos se corrigieron.
    **Hoy el punto de partida es `supabase/migrations/000_baseline.sql`** — ver la sección
    *Documentación del proyecto*.
-7. **Migraciones nuevas: numerar desde 049.** El historial archivado llega hasta la `047`, y la
+7. **Migraciones nuevas: numerar desde 050.** El historial archivado llega hasta la `047`, y la
    **`048`** (drop de `turnos.color`, aplicada el 2026-08-25) vive suelta en
    `supabase/migrations/`, al lado del baseline. Su
    numeración **no se reinicia ni se renumera**. Una migración nueva va en
    `supabase/migrations/` (al lado del baseline, **no** dentro de `_historico/`) y sigue la
-   cuenta: `049`, `050`… El orden efectivo para un entorno nuevo es `000_baseline.sql` y
+   cuenta: `050`, `051`… El orden efectivo para un entorno nuevo es `000_baseline.sql` y
    después las que se hayan agregado — ⚠ **la 048 NO**: su efecto ya está incorporado al
    baseline, que refleja el estado de producción.
+   **La `049` SÍ** (función `estadisticas_consultorio`, aplicada el 2026-12-14): es posterior
+   al baseline y el baseline no la incluye. Un entorno nuevo es baseline + 049.
 8. **Migración 025 (seguridad):** `verificar_documento` ya **no expone** DNI completo ni
    contenido clínico (devuelve DNI enmascarado, fija `search_path`, y solo `service_role`
    puede ejecutarla); se dropearon dos RLS huérfanas en `consultas` que salteaban los
@@ -1339,6 +1519,20 @@ todos nacieron de encontrar el mismo criterio duplicado y divergido en varios ar
       Consecuencia práctica: **`paciente_nombre_libre IS NOT NULL` no significa "turno sin paciente
       registrado"**, y el precargado del buscador (`:197`) lee las **dos** fuentes justamente porque
       los dos orígenes guardan cosas distintas.
+      ⚠ **Actualizado el 2026-12-11:** el buscador ya **no se precarga** con el nombre. El campo
+      muestra al paciente guardado por otra vía (`nombrePacienteGuardado`) y `searchTerm`
+      contiene solo lo que tecleó el usuario — ver nota técnica 40.
+    - ⚠ **Desde el 2026-12-11 el turno `desde_hc` nace en `pendiente`, NO en `confirmado`.**
+      Decisión de producto: `confirmado` significa que alguien confirmó con el paciente, y este
+      turno lo agenda el sistema (regla de negocio 15). **Sin backfill.** El chequeo de
+      solapamiento previo al insert no cambia: `pendiente` ocupa la franja igual que
+      `confirmado`.
+      ⚠ **Efecto colateral latente:** el cron de recordatorios selecciona
+      `estado = 'pendiente'`, así que estos turnos pasarían a entrar. Hoy no tiene efecto —el
+      cron **nunca corrió**— pero hay que resolverlo antes de activarlo: ver `PENDIENTES.md` →
+      Bloque A → *Tanda de diciembre de 2026*.
+    - **Y dura 30 minutos** (`DURACION_TURNO_CONTROL_MS`, desde el 2026-12-08; antes 10). Con una
+      franja más larga, el **409** por solapamiento al finalizar es más probable que antes.
 23. **"Franja ocupada" se pregunta en UN solo lugar: `buscarSolapamientos` de
     `src/lib/agenda/solapamiento.ts`. No escribir una query de solapamiento nueva.** Antes el
     criterio vivía **duplicado en 12 queries repartidas por 6 endpoints**, con tres criterios
@@ -1348,12 +1542,42 @@ todos nacieron de encontrar el mismo criterio duplicado y divergido en varios ar
       (`turnos` y `bloqueos_agenda`) en paralelo; los tipos `BuscarSolapamientosArgs` / `Solapamientos`;
       y la constante **`DURACION_TURNO_CONTROL_MS`** (⚠ **no unificar** con `MIN_DURATION_MS` de
       `turno.schema.ts`: aquélla es la duración **mínima válida** de cualquier turno, ésta la
-      duración **fija** del turno de control — hoy coinciden en 10 min por casualidad).
+      duración **fija** del turno de control. Desde el 2026-12-08 **ya no coinciden**: el control
+      dura **30 min** y el mínimo sigue en **10**).
     - **Los estados que ocupan son una lista de INCLUSIÓN**, derivada de un
       `Record<TurnoEstado, boolean>` exhaustivo: ocupan `pendiente`, `confirmado`, `presente` y
       `pendiente_confirmar`; **no** ocupan `cancelado`, `ausente` y `reprogramado`. ⚠ El `Record` es
       a propósito: si se suma un valor al ENUM, **deja de compilar** hasta que alguien decida si
       ocupa. Antes se usaba `.not(... in ...)`, o sea que **todo estado nuevo ocupaba por default**.
+      ⚠ **Ese `Record` ya no vive en `solapamiento.ts`** (desde el 2026-12-11): es
+      **`OCUPA_LA_FRANJA`**, en el módulo **neutro** `src/lib/agenda/estados.ts`, junto al helper
+      `estadoOcupaFranja(estado)`. `solapamiento.ts` deriva de ahí su lista de inclusión —
+      `buscarSolapamientos` **no cambió**: misma firma, mismas queries, mismos estados—, y
+      `constants/turno-estados.ts` deriva `apagado` como su negado. **El módulo no lleva imports
+      de servidor ni de íconos a propósito**: lo consumen un Route Handler y un Client
+      Component, y cualquiera de esos imports arrastraría la dependencia al otro lado.
+    - ⚠⚠ **EL PATCH DEL TURNERO DECIDE CON EL ESTADO EFECTIVO** (el del body si vino, el de la
+      fila si no). Desde el 2026-12-11 `PATCH /api/turnero/[id]` aplica dos reglas:
+      - **R1 — si el estado efectivo NO ocupa la franja, no se chequea solapamiento**, aunque el
+        body traiga fechas. Un turno cancelado, ausente o reprogramado se edita y se mueve
+        libremente. **El bug que cerró:** el modal manda **siempre** las fechas, así que editar
+        la nota de un cancelado cuyo horario ya se había reusado daba **409**.
+      - **R2 — si SÍ ocupa, se chequea al tocar el horario (como antes) O al REACTIVAR** (el
+        estado pasa de uno que no ocupa a uno que ocupa), con las fechas efectivas y excluyendo
+        el propio turno. **El hueco que cerró:** un PATCH con solo `{ estado }` —lo que mandan
+        las acciones rápidas del modal— no traía fechas y **no chequeaba nada**: se podía
+        "des-cancelar" un turno encima de otro paciente, en silencio.
+      - **La reactivación tiene sus propios mensajes 409**: *"No se puede reactivar el turno: el
+        horario ya está ocupado por otro turno."* (y su par para bloqueo). Ganan aunque el body
+        traiga además fechas, porque reactivar es lo que el usuario intentó. Los mensajes del
+        caso "toca horario" no cambiaron.
+      - **Costo:** el fetch del turno actual se paga también cuando el body trae un estado que
+        ocupa (no hay otra forma de saber si es una reactivación: `pendiente → confirmado` y
+        `cancelado → confirmado` traen el mismo body). Pasar a un estado que **no** ocupa no paga
+        nada.
+      - ⚠ **`POST /api/turnero` NO tiene R1**: chequea solapamiento siempre, aunque el turno se
+        cree ya cancelado. Asimetría conocida e inofensiva (nadie crea turnos cancelados);
+        anotada en `PENDIENTES.md`.
     - **Nada se pisa con nada:** el chequeo turno-vs-turno **no filtra por `categoria`** — la agenda
       modela la disponibilidad física del médico, así que un `curso` o un turno `personal` ocupan
       igual que un `turno_medico`.
@@ -1965,6 +2189,24 @@ todos nacieron de encontrar el mismo criterio duplicado y divergido en varios ar
     - **Si aparece otro flujo que pida "un formulario dentro de un modal", este es el patrón**: un
       `useState` de vista y dos ramas en el mismo `DialogContent`, con el encabezado reflejando en
       cuál está. Es más barato que un Dialog anidado y no tiene sus problemas de foco.
+    - **Hay un SEGUNDO intercambio desde el 2026-12-11: "editar → nuevo"**, vía la prop opcional
+      `onAgendarOtro(slot)`. Lo hace el **padre** (`calendar-view.tsx`), no el modal:
+      `setSelectedEvent(null)` + `setSelectedSlot(slot)` en el mismo handler, **sin cerrar** el
+      modal. React aplica las dos en un solo render, y el efecto de apertura ve `initialData`
+      indefinido + `initialDates` y resetea a modo nuevo (sin paciente, sin `consulta_id`,
+      estado `pendiente`, título "Nuevo Evento"). Es el botón "Agendar otro turno en este
+      horario" de la regla de negocio 15.
+    - ⚠ **El buscador de pacientes vive FUERA del `useForm`** (`searchTerm`, `pacientes`,
+      `showDropdown` son `useState`), así que **ningún `form.reset()` lo toca**. Todo salto de
+      vista o de modo tiene que limpiarlo a mano; `agendarOtro()` lo hace antes de avisarle al
+      padre.
+    - ⚠ **`searchTerm` contiene SOLO lo que tecleó el usuario** (desde el 2026-12-11): lo escribe
+      únicamente el `onChange` del input, y todo lo demás lo pone en `''`. Antes se precargaba
+      con el nombre del paciente al abrir un turno, y eso **disparaba la búsqueda y abría el
+      dropdown solo**, tapando el formulario. El nombre se sigue viendo en el campo por
+      `nombrePacienteGuardado`, que vale mientras el `paciente_id` del formulario sea el
+      guardado: el primer tecleo lo pone en `null` y el fallback desaparece. **No volver a
+      precargar `searchTerm`.**
 41. **⚠⚠ DERIVAR "EL DÍA DE HOY" VA CON `hoyAR()` (`src/lib/utils/format-date.ts`), NUNCA CON
     `new Date().toISOString().slice(0, 10)`.** El canon expone `hoyAR()`, que devuelve el día
     de hoy **en la zona del consultorio** como `"YYYY-MM-DD"`. Es la nota más reutilizable de
@@ -2052,3 +2294,120 @@ todos nacieron de encontrar el mismo criterio duplicado y divergido en varios ar
       **nuevos** a un archivado, **no** administrar los que ya tenía.
       ⚠ El de **tenant no se relaja**: es el que cierra la fuga de aislamiento y **no depende de
       si el valor cambió**. Mandar `paciente_id: null` es **desvincular** y no valida nada.
+43. **⚠ El CSS de FullCalendar NO TIENE CAPA, y el popover del "+N más" tiene dos trampas.**
+    Todo lo que sigue se descubrió al limitar la vista mes (2026-12-08).
+    - **Sin capa = le gana a todo `@layer`.** FullCalendar inyecta su CSS por JS, **sin
+      `@layer`**. Los overrides del proyecto viven en `@layer components` de `globals.css`, así
+      que **pierden contra cualquier propiedad que FullCalendar también declare, sin importar la
+      especificidad**. Esas propiedades van con **`!important`**. Las que FullCalendar no
+      declara (clases propias como las de estado) no lo necesitan. Las reglas de categoría y de
+      turno apagado están **fuera de capa**, al final del archivo, y ahí sí manda el orden y la
+      especificidad: no moverlas hacia arriba.
+    - **Trampa 1 — el popover sale TRANSPARENTE.** FullCalendar lo pinta con
+      `var(--fc-page-bg-color)`, que en este proyecto vale `transparent` (el calendario no tiene
+      fondo propio). Sin un `background` explícito los turnos de la grilla se ven a través.
+      ⚠ **No "arreglarlo" cambiando esa variable**: la usa el resto del calendario.
+    - **Trampa 2 — el popover queda ENCIMA del modal.** FullCalendar le pone `z-index: 9999`. El
+      `Dialog` del turno está en 50 y el backdrop del sidebar móvil en 40: al abrir un turno
+      desde la lista del día, la lista tapaba el modal. Está fijado en **30**, por debajo de los
+      dos y por encima del contenido del calendario (máximo 7).
+    - **`dayMaxEvents`: número, no `true`.** Con `true` el límite depende del alto de la celda y
+      **el enlace "+N más" consume un renglón**: en una notebook se veían 1 o 2 turnos. Con un
+      número (`4`) el enlace no cuenta. Va acotado a la vista (`views.dayGridMonth`), no como
+      opción global. Ver `DESIGN.md` → *Calendario del turnero*.
+    - El cuerpo del popover tiene alto máximo y scroll propio: es lo que reemplaza al "scroll
+      dentro del día" que se pidió originalmente, que pelea con cómo FullCalendar calcula las
+      alturas de la grilla.
+44. **⚠⚠ UNA ACCIÓN QUE MANDA UN BODY PARCIAL DESCARTA LO QUE EL FORMULARIO TIENE SIN GUARDAR.
+    Por eso las acciones rápidas del turno se apagan con `isDirty`, y por eso todo `setValue`
+    que sea una decisión del usuario lleva `shouldDirty: true`.**
+    - **El caso:** las acciones rápidas del modal del turno hacen `PATCH` con **solo
+      `{ estado }`**. Si el usuario editó una nota y después tocó "Llegó", la nota se perdería
+      sin ningún aviso. La fila se deshabilita mientras `isDirty` sea `true`, con una línea que
+      lo explica.
+    - ⚠ **`setValue` sin opciones NO recalcula `isDirty`.** Es el default de react-hook-form.
+      Un `setValue` que representa una **decisión del usuario** —elegir un paciente del
+      dropdown, volver del alta rápida— tiene que llevar **`{ shouldDirty: true }`**; si no, el
+      formulario cambió y el flag dice que no. **Bug real encontrado en esta tanda:** elegir
+      otro paciente dejaba la fila habilitada, y su PATCH habría descartado ese paciente.
+      Los `setValue` que **no** son del usuario (el efecto que limpia los campos de paciente al
+      cambiar de categoría) siguen sin el flag, a propósito.
+    - ⚠ **Abrir un registro no debe dejarlo dirty**, o la fila nacería deshabilitada siempre.
+      `form.reset(valores)` redefine los defaults y baja el flag. Se comprobó con la librería
+      instalada (7.72), no leyendo la documentación.
+    - **`isDirty` se lee con `useFormState({ control })`**, no con `form.formState.isDirty` en
+      el render: el React Compiler (habilitado en este proyecto) podría memoizar esa lectura.
+    - **Regla para el próximo caso:** antes de agregar un botón que guarde "solo un campo" en
+      un formulario que edita varios, decidir qué pasa con lo no guardado. Las dos salidas
+      válidas son apagar el botón con `isDirty` (lo que se hizo) o hacer que el botón dispare
+      el guardado completo. La que no es válida es no decidirlo.
+45. **⚠ El servidor de desarrollo puede servir CSS VIEJO, y no avisa.** Pasó el 2026-12-08: una
+    rama de colores compiló, el build de producción incluía las reglas nuevas, y en el
+    navegador de `npm run dev` **no se veía ninguna**.
+    - **Cómo se confirmó:** el chunk de estilos que sirve el servidor de desarrollo
+      (`.next/dev/static/chunks/src_app_globals_css_*.css`) tenía los valores **anteriores** de
+      los tokens y ninguna regla nueva, mientras `src/app/globals.css` sí las tenía. No era el
+      código.
+    - **Arreglo:** frenar `npm run dev`, borrar **`.next/dev`** (es solo la caché de
+      desarrollo; se regenera sola y no toca el código ni la base), volver a levantar, y
+      recargar el navegador forzando la descarga (`Ctrl + Shift + R`).
+    - **La causa exacta no se determinó.** En Next 16 `next build` y `next dev` usan
+      directorios distintos, así que no es que el build pise al dev. Coincidió con que Claude
+      Code corrió un build mientras el servidor de desarrollo estaba levantado.
+    - **Por eso, como rutina:** en toda rama que toque `globals.css`, limpiar `.next/dev` antes
+      de verificar en el navegador. Si un cambio de estilos "no se ve", **mirar ese chunk antes
+      de sospechar del CSS**: costó una vuelta completa de diagnóstico.
+46. **⚠⚠ Las estadísticas se calculan EN LA BASE, con una función, y no trayendo filas. Es la
+    primera RPC que la app llama con el cliente de SESIÓN.**
+    - **Por qué una función y no un `select`.** La API de Supabase devuelve, por defecto, como
+      máximo **1.000 filas por pedido, y no avisa cuando corta**. Traer turnos o consultas con
+      `.select()` y contarlos en el servidor de Next daría estadísticas mal **en silencio** el
+      día que un consultorio pase ese número (un médico con cinco turnos por día lo pasa en un
+      año). `count: 'exact', head: true` no tiene ese problema —es lo que usa el dashboard—,
+      pero no alcanza para "pacientes distintos" ni para una serie por intervalo.
+    - **`SECURITY INVOKER` más filtro explícito.** La RLS de `turnos`, `consultas` y
+      `turnos_audit_log` sigue aplicando, y además cada consulta filtra por el consultorio de
+      `auth.uid()`: el aislamiento no depende solo de las políticas.
+    - **El rol se chequea ADENTRO de la función**, no solo en la página. Una RPC es un endpoint
+      que cualquier usuario autenticado puede llamar directo, sin pasar por la pantalla. Rechaza
+      con `42501` a quien no sea médico, y `EXECUTE` está revocado de `PUBLIC` y de `anon`.
+    - **Zona horaria.** La sesión de Postgres es UTC. Todo `date_trunc` va sobre
+      `columna AT TIME ZONE 'America/Argentina/Buenos_Aires'`, nunca sobre el `timestamptz`
+      directo: si no, un turno de las 22:00 cae en el día siguiente.
+    - **La respuesta es un `jsonb` y el compilador no la conoce.** Se valida con Zod en el
+      servidor antes de usarla. Si la RPC falla o la forma no coincide, la página **no lanza**:
+      muestra "No se pudieron cargar las estadísticas." y deja el error en el log.
+      ⚠ **Ese mismo cartel es lo que se ve en un entorno donde la 049 no está aplicada.**
+    - **`serie[].desde` es una FECHA DE CALENDARIO, no un instante** (`"2026-12-01"`).
+      `new Date()` la lee como medianoche UTC, que en Argentina todavía es el día anterior. Se
+      ancla al mediodía con `parseFechaHoraAR` antes de formatear. Misma familia que la nota 41.
+    - **Cómo se valida una función ANTES de aplicarla.** El MCP de Claude Code es de solo
+      lectura y no tiene `auth.uid()`, así que no puede ni crearla ni llamarla. Por eso el
+      cálculo es **una sola consulta** entre los marcadores `-- >>> CALCULO` y `-- <<< CALCULO`,
+      y la validación corre el cuerpo como bloque `DO`, sustituyendo `auth.uid()` y los
+      parámetros por literales. ⚠ **No reescribir la consulta a mano para probarla**: se valida
+      el mismo SQL que se va a aplicar. Aparte, los totales se recalculan con consultas
+      independientes. ⚠ Lo que esa validación **no** prueba es la RLS (el MCP la bypassa): eso
+      se ve recién en el navegador, con un médico y con un asistente.
+    - **Costo conocido:** `reprogramados` recorre el `turnos_audit_log` del consultorio leyendo
+      campos de un `jsonb`. Con el volumen actual es irrelevante; si algún día la sección tarda,
+      es lo primero a mirar.
+47. **⚠ Un `<input type="date">` EMITE FECHAS VÁLIDAS A MEDIO ESCRIBIR. No navegar ni guardar en
+    su `onChange`.**
+    - **Qué pasa.** Al tipear "2026" con el teclado, el navegador dispara `onChange` con el año
+      0002, después 0020, después 0202 y recién al final 2026. Las cuatro son fechas válidas.
+    - **Mordió dos veces el mismo día (2026-12-14):**
+      1. **El rango personalizado de `/estadisticas`** navegaba en cada cambio. Con el año a
+         medio escribir, el servidor descartaba el rango, caía a "Este mes" y desmontaba los
+         campos en mitad del tipeo. **Arreglo:** los campos solo guardan estado local, y un botón
+         **"Aplicar"** (o Enter) navega.
+      2. **Hay un turno con fecha en el año 0006** en una cuenta de prueba: un error de tipeo al
+         cargarlo. Con ese dato, "Todo el historial" pedía unos 24.000 meses y la función
+         rechazaba el pedido. **Arreglo:** al buscar el inicio del historial, la función ignora
+         fechas anteriores al **año 2000** (`v_piso`), y `resolverPeriodo` aplica el mismo piso
+         al rango personalizado (`FECHA_MINIMA_PERSONALIZADO`).
+         ⚠ **Las dos constantes van juntas:** si se cambia una, cambiar la otra.
+    - **Lo que NO está arreglado:** el formulario de turnos sigue aceptando cualquier año. Está
+      anotado en `PENDIENTES.md` → Bloque A → *Estadísticas*.
+    - **Regla para el próximo campo de fecha:** se confirma con una acción explícita (botón,
+      envío del formulario o salir del campo), y el servidor valida un rango razonable de años.
