@@ -7,15 +7,217 @@ incluye, cuando aplica, su ubicación en el código.
 > Hallazgos surgidos de la exploración documental del repo. No se modificó código de
 > la app al relevarlos.
 
+> ⚠⚠ **DESDE SEPTIEMBRE DE 2026 LA BASE TIENE PACIENTES REALES** (confirmado el 2026-12-08).
+> Varios ítems de este archivo dicen *"antes de cargar el primer paciente real"* o *"los datos
+> son de prueba"*: **ese momento ya pasó**, y hay que leerlos con eso en mente. El que más
+> cambia es la migración de región — ver Bloque B → *Residencia de datos*.
+>
+> **Precisión del 2026-12-14:** los datos reales son los de **un solo consultorio**, el del único
+> médico que hoy usa la app de verdad. **Los demás consultorios son cuentas de prueba.** Los
+> conteos globales de este archivo (por ejemplo "68 pacientes") mezclan las dos cosas.
+
 ---
 
 ## Bloque A — Funcional
 
 Ajustes de comportamiento, flujos incompletos, detalles de usabilidad y trabajo pendiente.
 
+### Hoja de ruta — diciembre de 2026
+
+Orden de trabajo definido el **2026-12-08**. Lo marcado como *propuesta* todavía **no está
+decidido**: es el punto de partida para cuando se llegue a ese paso.
+
+1. **✅ Estética y funciones chicas — HECHO (2026-12-08 al 2026-12-11).** Ver la sección de
+   abajo, *Tanda de diciembre de 2026*.
+2. **🔶 Secciones nuevas — EN CURSO.**
+   - **Estadísticas:** rama 1 ✅ (2026-12-14, migración 049). Falta la rama 2: personalizar e
+     imprimir.
+   - Después: **Métricas del paciente** (pedido nuevo del 2026-12-14) y **Contabilidad**.
+3. **⬜ Generalización de la app** a otras profesiones de la salud (nutricionistas,
+   psiquiatras, psicólogos, médicos clínicos…). **Decidido:** apunta a un **producto abierto,
+   con registro y cobro**, no a invitar a mano a unos pocos colegas.
+
+⚠ **Los pasos 1 y 2 se diseñan pensando en el 3**, porque ahora es barato y después es
+rehacer: lo nuevo nace separado por profesional y con sus permisos, la duración del turno de
+control queda preparada para ser un ajuste por profesional, y los textos nuevos dicen
+"profesional", no "médico".
+
+**Estadísticas — estado de los datos** (relevado contra la base el 2026-12-03):
+
+| Dato | ¿Hay con qué calcularlo? |
+|---|---|
+| Turnos por día, semana, mes y año | Sí. Hay que decidir si cuentan solo los `turno_medico` |
+| Pacientes atendidos una vez / más de una vez (reatención) | Sí, desde `consultas` |
+| Reprogramados | Sí, desde `turnos_audit_log` (acción `'reprogramado'`) |
+| Cancelados y ausentes | **Solo desde el 2026-12-11.** Antes los turnos se borraban en vez de cancelarse; lo anterior no es recuperable |
+
+- *Propuesta:* **"atendido" = consulta finalizada**, no turno en `presente` (ese estado no se
+  usaba).
+- *Propuesta:* la sección arranca **solo para el médico**. Sumarle un permiso de asistente
+  exige columna nueva en `profiles`, una rama más en `check_permiso()` y tipos.
+- Reemplaza al ítem histórico *"Dashboard — métricas"* de más abajo.
+- ✅ `recharts` ya está **en uso** desde el 2026-12-14 (el gráfico de `/estadisticas`). Estaba
+  instalada y reservada (ver *Limpieza de código muerto*).
+
+**Estadísticas — estado al 2026-12-14**
+
+Las tres propuestas de arriba **pasaron a ser decisiones** (2026-12-14), junto con otras dos:
+"turnos" cuenta solo los turnos médicos, y la pantalla es **fija**, con un menú "Personalizar"
+para mostrar u ocultar bloques, en lugar de un armador libre de gráficos. Las definiciones
+exactas de cada número están en `CLAUDE.md` → regla de negocio 16.
+
+- **✅ Rama 1 — la sección y sus datos** (`feat/estadisticas-seccion`, migración 049).
+- **⬜ Rama 2 — "Personalizar" e imprimir.** Casillas para mostrar u ocultar cada bloque,
+  recordadas en el navegador, y un botón que imprime o guarda en PDF la página tal como está,
+  con el período en el encabezado.
+- **⬜ ABIERTO (2026-12-14) — el formulario de turnos acepta cualquier año.** Hay un turno con
+  fecha en el **año 0006**, cargado por error de tipeo en una cuenta de prueba (no se ve en el
+  calendario: nadie navega hasta ahí). Estadísticas ya no se rompe con ese dato (ignora fechas
+  anteriores al año 2000 al buscar el inicio del historial), pero **la causa sigue abierta**:
+  falta validar un rango razonable de años en `turno.schema.ts`, del lado del servidor.
+  Contexto en `CLAUDE.md` → nota técnica 47. El turno en sí es de prueba; se puede borrar.
+- **⬜ ABIERTO (2026-12-14) — el dashboard y Estadísticas cuentan consultas distinto.**
+  "Consultas este mes" del dashboard cuenta por `created_at` y en **cualquier estado**;
+  Estadísticas cuenta solo las **finalizadas**, por `fecha_hora`. Para el mismo mes pueden dar
+  números distintos, y el médico los va a comparar. Decidir un criterio único, o aclararlo en
+  la tarjeta del dashboard.
+- **⬜ A SABER — el registro de auditoría no sirve para contar cancelados.** El trigger anota
+  `'cancelado'` en **cualquier** modificación de un turno que ya está cancelado (por eso al
+  2026-12-03 había 6 filas `'cancelado'` y 1 solo turno cancelado), y un cambio que cancela y
+  mueve de día a la vez queda como `'cancelado'`, no como `'reprogramado'`. Estadísticas cuenta
+  los cancelados por el **estado del turno**, así que hoy no afecta. Se anota para que nadie
+  cambie esa fuente.
+- **⬜ DECISIÓN VIGENTE — los asistentes no ven Estadísticas.** Abrirlo exige un permiso nuevo
+  (columna en `profiles`, rama en `check_permiso()`, tipos) y cambiar el chequeo de la función.
+- **⬜ A OBSERVAR — el contraste de la serie "Consultas realizadas"** está en 3.1:1 contra un
+  umbral de 3. Si se retoca ese color, volver a medir (`DESIGN.md` → *Estadísticas*).
+
+**Métricas del paciente — pedido del 2026-12-14, SIN EMPEZAR**
+
+Una subsección dentro de la ficha de cada paciente, con un selector de parámetro y su evolución
+en el tiempo (peso, presión, glucemia…; también se pidió la dosis de la medicación).
+
+Lo relevado contra la base el 2026-12-14 (conteo global, **cuentas de prueba incluidas**):
+
+| Dato | Cantidad |
+|---|---|
+| Consultas finalizadas | 126 |
+| Con peso cargado | 12 |
+| Con presión, glucemia o HbA1c | 8 cada una |
+| Pacientes con dos o más pesos (el mínimo para dibujar una línea) | **2** |
+| Con medicación cargada (texto libre) | 25 |
+| Con campos extra cargados | 2 |
+
+- ⚠ **La función va a nacer casi vacía**: solo sirve si los médicos cargan los valores.
+- ⚠ **La dosis de medicación hoy no se puede graficar**: `medicacion_actual` es un texto libre.
+  Hace falta cargarla estructurada (droga, dosis, unidad, frecuencia), y eso es un cambio en el
+  formulario de la consulta.
+- ⚠ **Los campos extra tampoco**: nombre y valor son texto libre.
+- *Propuesta aceptada como dirección (2026-12-14):* un **catálogo de parámetros en el código**
+  (nombre, unidad, tipo de dato y de dónde se lee). Métricas lee de ese catálogo y, al
+  generalizar, las especialidades pasan a ser grupos de parámetros del mismo catálogo. Así
+  Métricas no se rehace. Los campos propios que agregue un profesional tienen que tener tipo.
+- **Orden acordado:** Estadísticas → catálogo y Métricas (sobre los datos numéricos que ya
+  existen) → generalización, con la medicación estructurada incluida.
+- Existe la ruta `pacientes/[id]/evolucion`, hoy vacía (un archivo de una línea), y el
+  breadcrumb ya tiene su etiqueta.
+
+**Contabilidad — SIN DEFINIR.** No se construye hasta responder:
+
+1. ¿Los cobros son particulares, por obra social, o las dos cosas?
+2. ¿Se cobra en el momento, o hay cobros que llegan después?
+3. ¿Solo cobros, o también gastos del consultorio?
+4. ¿El asistente que registra un cobro puede ver los totales?
+
+Lo único dicho hasta ahora: **quien registra un cobro puede ser el médico o el asistente**.
+*Propuesta:* una caja simple (ingresos y egresos con monto, fecha, medio de pago, concepto y
+paciente opcional) es una tanda razonable; cobros diferidos de obras sociales o facturación
+electrónica son otro proyecto. Va a necesitar permisos nuevos.
+
+**Generalización — lo relevado** (2026-12-03):
+
+- **Lo específico de diabetología vive en 4 archivos**: los 6 parámetros metabólicos del
+  formulario de consulta, su schema, su tipo y la plantilla PDF.
+- **Casi no se usa.** De 113 consultas, **8** tienen algún parámetro metabólico y **12** algún
+  dato de examen físico. El consultorio con más consultas (76) no cargó ninguno.
+- **Lo que ya es general:** turnero, pacientes, documentos, permisos y el aislamiento por
+  profesional.
+- *Propuesta:* **plantillas de consulta por especialidad definidas en el código** (no un
+  armador de formularios), con los datos en un campo flexible y una foto de la plantilla
+  guardada en cada consulta. Las consultas finalizadas no se tocan (Ley 26.529).
+- *Propuesta:* **no renombrar nada en la base** (`medico_id` está en todas las tablas y
+  políticas); cambiar solo los textos visibles a "profesional".
+- **Lo grande no es el código, es pasar a ser un producto para terceros:**
+  - el **auto-registro como médico** sigue abierto (Bloque B, severidad ALTA);
+  - se pasaría a custodiar datos sensibles de pacientes de otros profesionales, salud mental
+    incluida — **conviene verlo con un abogado**;
+  - los documentos dependen de la profesión (un psicólogo no pide laboratorio ni receta);
+  - y los pendientes de salida (región, baja de difusión, verificación del baseline) pesan
+    más con cada consultorio nuevo.
+
+### Tanda de diciembre de 2026 — turnero y colores (2026-12-08 al 2026-12-11)
+
+Seis ramas, **sin migración**. El detalle técnico está en `CLAUDE.md` (*Estado de
+desarrollo*, regla de negocio 15, notas técnicas 22, 23, 40, 43, 44 y 45) y en `DESIGN.md`;
+acá queda qué se cerró y qué quedó abierto.
+
+- **✅ Turno de control de 30 minutos** (antes 10). De 41 turnos creados desde la consulta, 8
+  ya habían sido estirados a mano a 30.
+- **✅ Vista mes con límite de 4 turnos por día** y enlace "+N más". Se pidió originalmente un
+  scroll dentro de cada día; se resolvió con el popover nativo, que tiene scroll propio.
+- **✅ Colores:** sidebar, contenedor del título de toda página, fechas del calendario y día
+  actual. De paso se corrigieron tres pares de contraste que ya estaban por debajo de 4.5:1.
+- **✅ El estado del turno se ve en el calendario.** ✅ **Cierra la decisión que estaba
+  pendiente** sobre si usar los estados `cancelado` / `ausente` / `reprogramado` desde el
+  inicio: **se usan**, y las estadísticas de cancelados y ausentes arrancan el 2026-12-11.
+- **✅ Reglas de estado en el servidor** (reactivar exige franja libre; un turno que no ocupa
+  la franja se edita libremente; el turno creado desde la consulta nace `pendiente`).
+- **✅ Acciones rápidas en el modal, y cancelar en vez de borrar.**
+- **✅ El dropdown de pacientes se abría solo al editar un turno.** Preexistente; tapaba parte
+  del formulario. Resuelto en la última rama.
+- **✅ La regla de qué estados liberan la franja estaba escrita dos veces.** Duró un día:
+  nació duplicada en la rama del estado visible y se unificó en la siguiente
+  (`lib/agenda/estados.ts`).
+
+**Quedó abierto:**
+
+- **⬜ ABIERTO (anotado 2026-12-10) — el cron de recordatorios MIENTE, y no se puede activar
+  así. Severidad ALTA el día que se active; hoy LATENTE.** `GET /api/cron/recordatorios` no
+  envía nada al paciente (el envío es una simulación con un `TODO`), pero marca
+  `recordatorio_enviado = true` e inserta para el médico la notificación *"📬 Recordatorio
+  Enviado — Se envió automáticamente el recordatorio de 24hs a…"*.
+  - **Hoy no tiene efecto: el cron nunca corrió.** Verificado contra la base el 2026-12-10:
+    **cero** notificaciones de tipo `recordatorio_enviado` y los **201** turnos con
+    `recordatorio_enviado = false`. No hay `vercel.json` en el repo que lo agende.
+  - **Antes de agendarlo hay que resolver dos cosas:** (1) que envíe de verdad, o que la
+    notificación no diga "enviado"; con pacientes reales, un médico que cree que sus pacientes
+    reciben recordatorios y no los reciben es un problema serio. (2) El filtro: selecciona
+    `estado = 'pendiente'`. Desde el 2026-12-11 eso **incluye** a los turnos creados desde la
+    consulta (antes nacían `confirmado` y nunca entraban) y **excluye** a todo turno que
+    alguien ya confirmó. Es coherente con el significado nuevo de "confirmado", pero hay que
+    decidirlo a conciencia.
+  - Si el recordatorio va por email, hereda los pendientes de difusión: dominio verificado en
+    Resend y consentimiento del paciente (Ley 25.326).
+- **⬜ ABIERTO (anotado 2026-12-11) — `POST /api/turnero` chequea solapamiento aunque el turno
+  se cree en un estado que no ocupa la franja.** Es la misma asimetría que el PATCH tenía y
+  ya no tiene. Inofensiva: nadie crea turnos ya cancelados. Se anota para que no sorprenda.
+- **⬜ ABIERTO — la duración del turno de control es una constante, no un ajuste.** Hoy 30
+  minutos para todos. Pasa a ser un ajuste por profesional con la generalización (un
+  psicólogo usa 50).
+- **⬜ A OBSERVAR — los turnos cancelados quedan a la vista.** Decisión tomada (2026-12-10):
+  apagados y tachados, no ocultos. Si con el uso la agenda se llena de turnos grises, la
+  salida prevista es un interruptor "ocultar cancelados"; no se hizo.
+- **⬜ A OBSERVAR — con turnos de 30 minutos, finalizar una consulta puede rechazarse más
+  seguido por solapamiento** del próximo control con otro turno.
+- **⬜ PENDIENTE DE OPINIÓN — los colores nuevos.** El médico todavía no los vio. Un ajuste de
+  tono es una rama de una o dos variables; ⚠ el sidebar ya está en su tope de contraste
+  (`DESIGN.md` → *Sidebar*).
+
 ### Funcionalidades incompletas
 - **Dashboard — métricas:** definir e implementar qué métricas mostrar (pendiente de
   definición del cliente). Hoy existe `src/components/dashboard/stats-cards.tsx`.
+  ➜ **Absorbido por la sección Estadísticas de la *Hoja de ruta* (2026-12-08)**, que ya tiene
+  la lista de métricas pedidas y qué datos existen para cada una.
 - **✅ RESUELTO (2026-07-27) — Difusión: envío de correos por Resend.** El endpoint dejó de ser
   un stub: `POST /api/difusion/enviar` valida el body (`difusionEnvioSchema`), recarga los
   destinatarios desde la base (tenant + activos + email de formato válido, sin confiar en los ids
@@ -1584,6 +1786,8 @@ Ajustes de comportamiento, flujos incompletos, detalles de usabilidad y trabajo 
   figurando como **ruta estática** en el build —Next materializa el redirect en build time—, pero
   en la práctica el middleware intercepta antes.
 - **✅ DECISIÓN TOMADA (2026-07-30) — Recharts SE CONSERVA. No proponer desinstalarla.**
+  ➜ **Actualización 2026-12-14:** ya tiene un consumidor real, el gráfico de `/estadisticas`.
+  Lo que sigue describe el estado anterior.
   `package.json:39` (`"recharts": "^3.8.1"`) hoy tiene **cero** imports en `src/` —su único
   consumidor era `pacientes/evolucion-charts.tsx`, uno de los 11 stubs eliminados en la tanda de
   reproducibilidad—, pero eso es un **hecho, no un problema a resolver**: queda **reservada a
@@ -2549,6 +2753,24 @@ Información Pública**). Hallazgos:
   opt-out / consentimiento".
 
 ### Residencia de datos — transferencia internacional (Ley 25.326)
+- **⚠⚠ ACTUALIZACIÓN (2026-12-08) — EL BLOQUEANTE YA SE CRUZÓ.** El ítem de abajo decía que
+  había que migrar *antes de cargar el primer paciente real*. **Hay pacientes reales cargados
+  desde septiembre de 2026** y el proyecto **sigue en `us-east-1`** (verificado el 2026-12-03).
+  - **Magnitud al 2026-12-03:** 68 pacientes y unas 26 consultas
+    por mes desde septiembre. Cada mes que pasa la mudanza es más pesada.
+    ⚠ **Ese conteo era global e incluía cuentas de prueba.** Precisión del 2026-12-14: los
+    datos reales son los de **un solo consultorio**. El consultorio con más actividad, que por
+    fechas y volumen es el real, tiene **58 pacientes y 87 consultas finalizadas**, unas 25 por
+    mes desde septiembre. La conclusión no cambia: son datos de salud reales en `us-east-1`.
+  - **Decisión del 2026-12-08:** la migración **se posterga, sin fecha** ("después lo vemos").
+    No está en el orden de la hoja de ruta.
+  - *Recomendación, todavía no decidida:* encararla **antes** de las secciones nuevas. La
+    tanda de estética terminó el 2026-12-11, cada mes suma unas 26 consultas a mudar, y
+    Estadísticas y Contabilidad agregan tablas que también habría que mover.
+  - **Mientras tanto:** toda migración de esquema toca historia clínica real (verificación
+    previa siempre), y la difusión por email **no debe usarse con pacientes reales** hasta
+    tener la baja voluntaria.
+  - La valoración legal de la situación actual corresponde a un abogado, no a este archivo.
 - **Migrar la región de Supabase antes de producción.** El proyecto está hoy en un
   servidor de **EE.UU. (North Virginia)**. La Ley 25.326 regula la **transferencia
   internacional** de datos personales: antes de cargar el **primer paciente real** hay que
@@ -2577,6 +2799,11 @@ Información Pública**). Hallazgos:
 
 Unificación visual y pulido de interfaz. El sistema resultante está documentado en
 `DESIGN.md`; las trampas que dejó, en `CLAUDE.md` → notas técnicas 32–35.
+
+> **Diciembre de 2026:** hubo una segunda pasada estética (sidebar, contenedor del título,
+> fechas del calendario, día actual, límite de la vista mes y estados del turno). Está
+> registrada en Bloque A → *Tanda de diciembre de 2026*, y sus valores y mediciones en
+> `DESIGN.md`. Las trampas que dejó: `CLAUDE.md` → notas técnicas 43 y 45.
 
 ### ✅ CERRADOS por la tanda de pulido visual
 
