@@ -818,4 +818,33 @@
   [data-pagina-imprimible] [data-slot="card"] {
     break-inside: avoid;
   }
+
+  /* Excepción: una card que puede ser más larga que una hoja (la de registros de Métricas)
+     sí se parte. Le gana a la regla de arriba por ESPECIFICIDAD (0,3,0 contra 0,2,0), no
+     por orden. El `overflow: visible` pisa el `overflow-hidden` de `ui/card.tsx`: un
+     contenedor que recorta puede paginarse como un bloque indivisible. */
+  [data-pagina-imprimible] [data-slot="card"][data-imprimir-partible] {
+    break-inside: auto;
+    overflow: visible;
+  }
+
+  /* Que el título de la card no quede solo al pie de una hoja. */
+  [data-pagina-imprimible] [data-imprimir-partible] > [data-slot="card-header"] {
+    break-after: avoid;
+  }
+
+  /* `ui/table.tsx` envuelve la tabla en un contenedor con `overflow-x-auto`: con scroll,
+     el navegador puede tratarlo como indivisible y cortar la tabla. En papel no hace falta. */
+  [data-pagina-imprimible] [data-slot="table-container"] {
+    overflow: visible;
+  }
+
+  /* Una fila no se parte entre hojas, y el encabezado se repite en cada una. */
+  [data-pagina-imprimible] [data-slot="table-row"] {
+    break-inside: avoid;
+  }
+
+  [data-pagina-imprimible] [data-slot="table-header"] {
+    display: table-header-group;
+  }
 }

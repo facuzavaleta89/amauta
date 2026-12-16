@@ -43,7 +43,9 @@ export function MetricaSelector({ grupos, seleccionada }: MetricaSelectorProps) 
   }
 
   return (
-    <div className="flex flex-wrap items-center gap-3" aria-busy={isPending}>
+    // La fila entera (con el "Actualizando…") no se imprime: la métrica elegida ya es el
+    // título de su card.
+    <div className="flex flex-wrap items-center gap-3 print:hidden" aria-busy={isPending}>
       <Select value={valor} onValueChange={cambiar} disabled={isPending}>
         <SelectTrigger className="w-full sm:w-72" aria-label="Métrica">
           <SelectValue />

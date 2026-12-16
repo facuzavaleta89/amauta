@@ -11,6 +11,9 @@ import {
 } from 'recharts'
 import {
   COLOR_EJE_GRAFICO,
+  ESTILO_GRAFICO_IMPRESION,
+  GRAFICO_IMPRESION,
+  GraficoSoloImpresion,
   LeyendaGrafico,
   TICK_GRAFICO,
   TOOLTIP_CONTENT_STYLE,
@@ -27,7 +30,9 @@ interface MetricaGraficoProps {
   mediciones: Medicion[]
 }
 
+/** Alto del gráfico de pantalla (el ancho lo da `ResponsiveContainer`). */
 const ALTO = 300
+const MARGEN = { top: 8, right: 8, bottom: 0, left: 0 }
 const DIA_LARGO = "d 'de' MMMM 'de' yyyy"
 const MS_DIA = 24 * 60 * 60 * 1000
 
@@ -72,6 +77,13 @@ function dominioValores(valores: number[]): [number, number] {
  * ⚠ El eje X es de TIEMPO REAL (numérico, en milisegundos): dos consultas separadas por
  * seis meses se ven más lejos que dos separadas por una semana. Un eje categórico las
  * pondría a la misma distancia.
+ *
+ * Dos gráficos con la misma definición (`ejesYLineas`), igual que en Estadísticas (nota
+ * técnica 48, trampa 3):
+ *  · **Pantalla:** `ResponsiveContainer`, tooltip y animación. No se imprime.
+ *  · **Impresión:** tamaño fijo, sin tooltip y sin animación, dentro de
+ *    `GraficoSoloImpresion`: fuera de la vista en pantalla, y al imprimir se escala al
+ *    ancho de la card. La leyenda es HTML y sale en los dos.
  */
 export function MetricaGrafico({ metrica, mediciones }: MetricaGraficoProps) {
   const { series } = metrica
@@ -98,34 +110,61 @@ export function MetricaGrafico({ metrica, mediciones }: MetricaGraficoProps) {
     `Gráfico de líneas de ${metrica.etiqueta}: ${mediciones.length} registros, ` +
     `del ${primera} al ${ultima}.`
 
+  /**
+   * Grilla, ejes y líneas: lo que comparten los dos gráficos. Es una función y no un
+   * componente para que los elementos de recharts lleguen como hijos directos del gráfico.
+   */
+  function ejesYLineas(animar: boolean) {
+    return (
+      <>
+        <CartesianGrid vertical={false} stroke={COLOR_EJE_GRAFICO} strokeDasharray="3 3" />
+        <XAxis
+          dataKey="t"
+          type="number"
+          scale="time"
+          domain={['dataMin', 'dataMax']}
+          ticks={ticks}
+          tickFormatter={(t: number) => formatFechaAR(new Date(t), patron)}
+          padding={{ left: 16, right: 16 }}
+          tickLine={false}
+          axisLine={{ stroke: COLOR_EJE_GRAFICO }}
+          tick={TICK_GRAFICO}
+        />
+        <YAxis
+          domain={dominioValores(valores)}
+          allowDecimals={decimales > 0}
+          tickFormatter={(v: number) => formatValor(v, formatoEje)}
+          tickLine={false}
+          axisLine={false}
+          tick={TICK_GRAFICO}
+        />
+        {series.map((s, i) => (
+          <Line
+            key={s.clave}
+            type="linear"
+            dataKey={claveSerie(i)}
+            name={s.etiqueta}
+            stroke={colorSerie(i)}
+            strokeWidth={2}
+            dot={{ r: 3, fill: colorSerie(i), strokeWidth: 0 }}
+            activeDot={{ r: 5 }}
+            // Si una serie no tiene valor en una consulta, la línea sigue hasta el próximo.
+            connectNulls
+            isAnimationActive={animar}
+          />
+        ))}
+      </>
+    )
+  }
+
   return (
     <div>
       {/* El resumen en texto reemplaza a la lectura del SVG: `role="img"` y la capa de
           accesibilidad de recharts apagada (mismo criterio que Estadísticas). */}
-      <div role="img" aria-label={resumen} style={{ height: ALTO }} className="w-full">
+      <div role="img" aria-label={resumen} style={{ height: ALTO }} className="w-full print:hidden">
         <ResponsiveContainer width="100%" height="100%">
-          <LineChart data={datos} margin={{ top: 8, right: 8, bottom: 0, left: 0 }} accessibilityLayer={false}>
-            <CartesianGrid vertical={false} stroke={COLOR_EJE_GRAFICO} strokeDasharray="3 3" />
-            <XAxis
-              dataKey="t"
-              type="number"
-              scale="time"
-              domain={['dataMin', 'dataMax']}
-              ticks={ticks}
-              tickFormatter={(t: number) => formatFechaAR(new Date(t), patron)}
-              padding={{ left: 16, right: 16 }}
-              tickLine={false}
-              axisLine={{ stroke: COLOR_EJE_GRAFICO }}
-              tick={TICK_GRAFICO}
-            />
-            <YAxis
-              domain={dominioValores(valores)}
-              allowDecimals={decimales > 0}
-              tickFormatter={(v: number) => formatValor(v, formatoEje)}
-              tickLine={false}
-              axisLine={false}
-              tick={TICK_GRAFICO}
-            />
+          <LineChart data={datos} margin={MARGEN} accessibilityLayer={false}>
+            {ejesYLineas(true)}
             <Tooltip
               cursor={{ stroke: COLOR_EJE_GRAFICO }}
               labelFormatter={(_, payload) => {
@@ -141,23 +180,22 @@ export function MetricaGrafico({ metrica, mediciones }: MetricaGraficoProps) {
               contentStyle={TOOLTIP_CONTENT_STYLE}
               labelStyle={TOOLTIP_LABEL_STYLE}
             />
-            {series.map((s, i) => (
-              <Line
-                key={s.clave}
-                type="linear"
-                dataKey={claveSerie(i)}
-                name={s.etiqueta}
-                stroke={colorSerie(i)}
-                strokeWidth={2}
-                dot={{ r: 3, fill: colorSerie(i), strokeWidth: 0 }}
-                activeDot={{ r: 5 }}
-                // Si una serie no tiene valor en una consulta, la línea sigue hasta el próximo.
-                connectNulls
-              />
-            ))}
           </LineChart>
         </ResponsiveContainer>
       </div>
+
+      <GraficoSoloImpresion>
+        <LineChart
+          width={GRAFICO_IMPRESION.ancho}
+          height={GRAFICO_IMPRESION.alto}
+          data={datos}
+          margin={MARGEN}
+          accessibilityLayer={false}
+          style={ESTILO_GRAFICO_IMPRESION}
+        >
+          {ejesYLineas(false)}
+        </LineChart>
+      </GraficoSoloImpresion>
 
       {series.length > 1 && (
         <LeyendaGrafico
