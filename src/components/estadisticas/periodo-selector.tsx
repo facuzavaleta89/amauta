@@ -100,8 +100,10 @@ export function PeriodoSelector({
   }
 
   return (
+    // La fila entera (con el "Actualizando…") no se imprime: el período ya está en la
+    // descripción del encabezado y la agrupación, en la card del gráfico.
     <div
-      className="flex flex-wrap items-center gap-3"
+      className="flex flex-wrap items-center gap-3 print:hidden"
       aria-busy={isPending}
     >
       <Select value={periodoVisible} onValueChange={cambiarPeriodo} disabled={isPending}>

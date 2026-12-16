@@ -43,6 +43,7 @@ export function Sidebar({ userFullName, userRole, userEmail, userTitulo, open = 
 
   return (
     <aside
+      data-shell="sidebar"
       className={cn(
         // Base: ocupa el alto completo, fondo y borde
         'flex flex-col h-full bg-sidebar border-r border-sidebar-border',

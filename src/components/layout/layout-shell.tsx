@@ -85,10 +85,11 @@ export function LayoutShell({
   return (
     <PermisosProvider esMedico={userRole === 'medico'} permisos={permisos}>
       <MensajesProvider mensajesNoLeidos={mensajesNoLeidos}>
-        <div className="flex h-dvh overflow-hidden bg-background">
+        <div data-shell="raiz" className="flex h-dvh overflow-hidden bg-background">
           {/* ── Backdrop móvil ─────────────────────────────────────── */}
           {sidebarOpen && (
             <div
+              data-shell="backdrop"
               className="fixed inset-0 z-40 bg-black/40 backdrop-blur-sm md:hidden"
               onClick={handleClose}
               aria-hidden="true"
@@ -106,7 +107,7 @@ export function LayoutShell({
           />
 
           {/* ── Contenido principal ────────────────────────────────── */}
-          <div className="flex flex-col flex-1 min-w-0 overflow-hidden">
+          <div data-shell="columna" className="flex flex-col flex-1 min-w-0 overflow-hidden">
             <Header
               userFullName={userFullName}
               userRole={userRole}
@@ -137,6 +138,9 @@ export function LayoutShell({
                       → este wrapper `h-full` (porcentaje de un alto definido ⇒ definido)
                         → la página de pantalla completa `h-full`
 
+              Los `data-shell` de estos contenedores (y del sidebar y el header) son SOLO
+              ganchos para las reglas de impresión de `globals.css`: no cambian la pantalla.
+
               ⚠ POR QUÉ EL SCROLL ESTÁ ACÁ Y NO EN <main>, que es lo intuitivo:
               son los dos únicos requisitos que compiten.
                 · Las páginas de pantalla completa (turnero, historia clínica) se
@@ -162,8 +166,8 @@ export function LayoutShell({
               estirarse (un flex item no se estira si tiene márgenes `auto` en el eje
               transversal) y las de pantalla completa dejan de andar con `h-full`.
             */}
-            <main className="flex-1 min-h-0 flex flex-col overflow-hidden">
-              <div className="h-full overflow-y-auto scrollbar-thin p-3 sm:p-4 md:p-6 animate-fade-in">
+            <main data-shell="main" className="flex-1 min-h-0 flex flex-col overflow-hidden">
+              <div data-shell="scroll" className="h-full overflow-y-auto scrollbar-thin p-3 sm:p-4 md:p-6 animate-fade-in">
                 {children}
               </div>
             </main>

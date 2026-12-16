@@ -17,6 +17,12 @@ export type PeriodoClave =
   | 'todo'
   | 'personalizado'
 
+/**
+ * Bloques de /estadisticas que el médico puede mostrar u ocultar desde "Personalizar".
+ * La preferencia vive en `localStorage` (ver `hooks/use-bloques-estadisticas.ts`).
+ */
+export type BloqueEstadisticas = 'resumen' | 'evolucion' | 'turnos' | 'pacientes'
+
 /** Una combinación estado × pasado/futuro con su cantidad (solo las que son > 0). */
 export interface EstadisticasPorEstado {
   estado: TurnoEstado

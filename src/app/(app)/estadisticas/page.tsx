@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import PageHeader from '@/components/shared/page-header'
 import { Skeleton } from '@/components/ui/skeleton'
+import { EstadisticasAcciones } from '@/components/estadisticas/estadisticas-acciones'
 import { EstadisticasContenido } from '@/components/estadisticas/estadisticas-contenido'
 import { PeriodoSelector } from '@/components/estadisticas/periodo-selector'
 import {
@@ -11,6 +12,7 @@ import {
   resolverPeriodo,
   type SearchParamsEstadisticas,
 } from '@/lib/estadisticas/periodo'
+import { formatFechaAR } from '@/lib/utils/format-date'
 
 export const metadata: Metadata = {
   title: 'Estadísticas',
@@ -45,9 +47,9 @@ export default async function EstadisticasPage({ searchParams }: EstadisticasPag
 
   const { data: profile } = await supabase
     .from('profiles')
-    .select('role')
+    .select('role, full_name')
     .eq('id', user.id)
-    .single<{ role: string }>()
+    .single<{ role: string; full_name: string | null }>()
 
   // Solo el médico titular. La RPC lo vuelve a exigir en la base (42501).
   if (profile?.role !== 'medico') {
@@ -57,12 +59,23 @@ export default async function EstadisticasPage({ searchParams }: EstadisticasPag
   const periodo = resolverPeriodo(await searchParams)
   const clave = [periodo.clave, periodo.desdeDia ?? 'todo', periodo.hastaDia, periodo.granularidad].join('|')
 
+  // Línea solo-impresión. El día es el del RENDER, en zona AR (`formatFechaAR`).
+  const impreso = `Impreso el ${formatFechaAR(new Date(), 'dd/MM/yyyy')}`
+  const lineaImpresion = [profile.full_name?.trim(), impreso].filter(Boolean).join(' · ')
+
   return (
-    <div className="space-y-6">
+    // ⚠ `data-pagina-imprimible`: con este atributo en la página, las reglas de impresión
+    // de `globals.css` liberan el armazón (alto fijo y overflow) y ocultan sidebar y header.
+    // Las páginas que no lo llevan imprimen igual que siempre.
+    <div className="space-y-6" data-pagina-imprimible>
       <PageHeader
         title="Estadísticas"
         description={describirRango(periodo.desdeDia, periodo.hastaDia)}
-      />
+      >
+        <EstadisticasAcciones />
+      </PageHeader>
+
+      <p className="hidden text-sm text-muted-foreground print:block">{lineaImpresion}</p>
 
       <PeriodoSelector
         periodo={periodo.clave}
