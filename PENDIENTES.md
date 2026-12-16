@@ -32,8 +32,9 @@ decidido**: es el punto de partida para cuando se llegue a ese paso.
 2. **🔶 Secciones nuevas — EN CURSO.**
    - **✅ Estadísticas — COMPLETA** (2026-12-14 y 2026-12-15, migración 049): la sección,
      "Personalizar" e imprimir.
-   - **🔶 Métricas del paciente — EN CURSO:** rama 1 ✅ (2026-12-16: el catálogo de
-     parámetros y la página). Falta la rama 2: imprimir.
+   - **✅ Métricas del paciente** (2026-12-16): el catálogo de parámetros, la página e
+     imprimir. **⬜ Falta:** elegir un período (pedido del 2026-12-16).
+   - **⚠ Antes de seguir:** el hueco de `profiles_select` (Bloque B, severidad ALTA).
    - **⬜ Después: Contabilidad**,
      que sigue sin definir.
 3. **⬜ Generalización de la app** a otras profesiones de la salud (nutricionistas,
@@ -115,7 +116,24 @@ exactas de cada número están en `CLAUDE.md` → regla de negocio 16.
 - **✅ Rama 1 — catálogo de parámetros y página de Métricas** (`feat/metricas-paciente`, sin
   migración). El catálogo es la **primera pieza de la generalización**: `CLAUDE.md` → nota
   técnica 50 y regla de negocio 17.
-- **⬜ Rama 2 — imprimir Métricas**, con el mecanismo que ya usa Estadísticas.
+- **✅ Rama 2 — imprimir Métricas** (`feat/metricas-imprimir`, 2026-12-16, sin migración).
+  Imprime la métrica elegida, con su tabla completa aunque ocupe varias hojas.
+- **⬜ PEDIDO (2026-12-16) — elegir un período en Métricas**, como en Estadísticas. Acordado:
+  - **Períodos:** últimos 3 meses, últimos 6 meses, último año, todo el historial (por
+    defecto) y personalizado. ⚠ No son los de Estadísticas a propósito: un paciente tiene una
+    consulta por mes o menos, y "este mes" mostraría un punto o ninguno.
+  - El gráfico y la tabla muestran solo los registros del rango. El resumen compara contra el
+    primer registro **del período**.
+  - El selector cuenta los registros del período. Si la métrica elegida no tiene datos en ese
+    rango, se avisa; no se salta sola a otra.
+  - Al imprimir, el período sale escrito.
+  - La resolución de fechas y el formulario de "Personalizado" (con "Aplicar") se comparten
+    con Estadísticas en vez de duplicarse.
+- **⬜ POSIBLE — un informe con todas las métricas del paciente en una sola impresión.** Hoy
+  se imprime la métrica elegida. No se pidió; se anota porque es la pregunta que sigue.
+- **⬜ A SABER — en Estadísticas, la línea impresa usa el nombre de quien imprime**, que hoy es
+  siempre el titular porque la sección es solo para el médico. Si se abre a asistentes, tiene
+  que pasar a usar el titular, como ya hace Métricas.
 - **⬜ ABIERTO — la tabla de registros no enlaza a su consulta.** La historia clínica no tiene
   una dirección por consulta: se elige con un clic dentro de la pantalla. Hacerlo es agregar
   un parámetro en la dirección de la historia clínica y que abra esa consulta al entrar.
@@ -2531,6 +2549,26 @@ Información Pública**). Hallazgos:
   uso legítimo; al superarlo responde una tarjeta neutra que no revela si el código existe.
 
 ### Aislamiento por tenant a nivel base de datos
+- **⬜ ABIERTO (encontrado el 2026-12-16) — SEVERIDAD ALTA. Cualquier médico puede leer el
+  perfil de TODOS los usuarios, de cualquier consultorio.**
+  - **Dónde:** la política `profiles_select`. Una de sus ramas es
+    `get_user_role(auth.uid()) = 'medico'`, **sin filtro de consultorio**. Verificado leyendo
+    la política en la base el 2026-12-16; **no se probó con una sesión real**.
+  - **Qué expone:** todo `profiles`: nombre, DNI, matrículas, título, la **firma digitalizada**
+    y el sello (que se guardan ahí mismo, como imagen), y los permisos de cada asistente.
+  - **Por qué es grave hoy y no solo a futuro:** el registro como médico está abierto (ver
+    *Autenticación, sesiones y registro*). Alguien que se registre puede leer, con una llamada
+    directa a la API, la firma y la matrícula del médico real. Con eso se puede armar un
+    documento que parezca suyo.
+  - **Por qué probablemente existe esa rama:** para que el médico vea a quien le pide
+    vincularse como asistente, que todavía no pertenece a su consultorio. Antes de cerrarla
+    hay que relevar **todos** los lugares que leen perfiles ajenos (solicitudes de vinculación,
+    mensajería, notificaciones, autoría de consultas) y decidir cómo sigue funcionando cada uno.
+  - **Arreglo esperado:** una migración que reemplace esa rama por el consultorio propio, y
+    que el caso de la solicitud pendiente se resuelva de otra forma (por ejemplo, con los datos
+    que ya guarda la solicitud, o desde el servidor). Es de la misma familia que lo que
+    cerraron las migraciones 029 y 046.
+  - **Va antes de seguir con la hoja de ruta**, y sin falta antes de abrir el producto.
 - **✅ RESUELTO para `estudios` (migración 026, 2026-07-22) — políticas de Storage por tenant.**
   El bucket `estudios` se creó **por migración** (privado, 10 MB, MIME pdf/jpeg/png/webp) con
   4 políticas RLS sobre `storage.objects` que **no** usan `auth.role() = 'authenticated'` a

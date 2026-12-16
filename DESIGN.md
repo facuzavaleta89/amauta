@@ -511,6 +511,21 @@ registros.
 - **Sin valores cargados:** una card con el texto centrado que explica que se cargan en las
   consultas y que cuentan las finalizadas.
 
+### Impresión de Métricas
+
+Desde el 2026-12-16, con el mismo mecanismo que Estadísticas (`CLAUDE.md` → nota técnica 48).
+
+| Sale | No sale |
+|---|---|
+| Título y "Evolución de" con el nombre del paciente | Menú lateral, barra superior y breadcrumb |
+| Una línea con el titular del consultorio y "Impreso el dd/mm/aaaa" | El selector de métrica |
+| La métrica **elegida**: resumen, gráfico y leyenda | Los botones "Historia clínica" e "Imprimir" |
+| La tabla de registros completa | Las demás métricas |
+
+- **La tabla puede ocupar varias hojas:** es la única card que se parte. Las filas no se
+  cortan y el encabezado de la tabla se repite en cada hoja.
+- **Con un solo registro:** salen el dato, el aviso y la tabla, sin gráfico.
+
 Los estilos de ejes, del detalle al pasar el mouse y de la leyenda son **los mismos que en
 Estadísticas**: salen de un único archivo compartido. Un cambio ahí afecta a los dos gráficos.
 

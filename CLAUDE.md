@@ -43,7 +43,8 @@ ver `PENDIENTES.md`).
 > solo lectura y que las migraciones las corre una persona en el SQL Editor.
 >
 > **Hoja de ruta vigente (diciembre de 2026):** 1) estética y funciones chicas —✅ hecho—,
-> 2) secciones nuevas —✅ Estadísticas; 🔶 Métricas del paciente en curso; después
+> 2) secciones nuevas —✅ Estadísticas; ✅ Métricas del paciente (falta sumarle períodos);
+> ⚠ antes de seguir, el hueco de `profiles_select` (`PENDIENTES.md` → Bloque B); después
 > Contabilidad—, 3) generalización a otras profesiones de la salud. El detalle está en
 > `PENDIENTES.md` → *Hoja de ruta*.
 
@@ -605,7 +606,12 @@ cliente de **sesión** — ver regla de negocio 16 y nota técnica 46.
       metas, las carga el profesional.
     - **La tabla no enlaza a cada consulta:** la historia clínica no tiene una dirección por
       consulta. Anotado en `PENDIENTES.md`.
-    - **Fuera por ahora:** la medicación y los "campos extra" (son texto libre) e imprimir.
+    - **Imprimir** (desde el 2026-12-16): sale **la métrica que está elegida** —su resumen, su
+      gráfico y su tabla—, con el nombre del paciente, el del **titular del consultorio** y la
+      fecha. ⚠ El profesional que figura es el titular, no quien imprime: puede imprimir un
+      asistente. Un informe con todas las métricas juntas es otra función; no existe.
+    - **Fuera por ahora:** la medicación y los "campos extra" (son texto libre), y elegir un
+      **período** (pedido el 2026-12-16; ver `PENDIENTES.md`).
     - ⚠ **Va a nacer casi vacía.** Al 2026-12-16 ningún paciente del consultorio real tiene
       dos consultas con valores cargados. Sirve en la medida en que se carguen.
     - Cómo se ve: `DESIGN.md` → *Métricas del paciente*.
@@ -1107,7 +1113,13 @@ la hoja de ruta de diciembre (`PENDIENTES.md` → *Hoja de ruta*). ⚠ **Ninguna
 - Se borró la ruta vacía `pacientes/[id]/evolucion`, que era esta misma idea con otro nombre.
   ⚠ La tabla y el tipo `evoluciones` son otra cosa y no se tocaron.
 - Lo común de los dos gráficos de la app salió a `components/shared/grafico-comun.tsx`.
-- **Falta la rama 2:** imprimir Métricas, con el mecanismo de la nota técnica 48.
+- **Rama 2 de 2 — `feat/metricas-imprimir`, SIN migración** (2026-12-16). Botón "Imprimir" en
+  Métricas: es la **segunda página imprimible** de la app. De paso quedó resuelto cómo se
+  imprime una **tabla más larga que una hoja**, y el botón y el envoltorio del gráfico de
+  impresión pasaron a ser compartidos. Ver **nota técnica 48**.
+- ⚠ **Hallazgo de esta rama, fuera de su alcance:** la política `profiles_select` deja que
+  cualquier médico lea el perfil de **todos** los usuarios, de cualquier consultorio. Está en
+  `PENDIENTES.md` → Bloque B, como severidad ALTA.
 
 **Pendiente:** ver `PENDIENTES.md` (pulidos finales en tres bloques: Funcional,
 Seguridad, Estético), la **migración de región de Supabase** (⚠ ya hay pacientes reales
@@ -1242,7 +1254,8 @@ todos nacieron de encontrar el mismo criterio duplicado y divergido en varios ar
 | **`medicionesDesdeConsultas`**, `columnasConsulta` | `src/lib/parametros/mediciones.ts` | ⚠⚠ **El ÚNICO lugar que sabe que los valores salen de columnas de `consultas`.** Convierte filas en mediciones genéricas y dice qué columnas hay que pedir. El día que haya un campo flexible, se cambia acá y en ningún otro lado |
 | **`armarMetricas`**, `metricasConDatos`, `resolverMetrica`, `agruparPorModulo`, `medicionesDeMetrica`, `resumenSerie` | `src/lib/parametros/metricas.ts` | Qué se grafica y cómo se elige. **Reciben el catálogo por argumento**, no lo importan: mañana se les pasa el de cada profesional |
 | `formatValor`, `formatCambio` | `src/lib/parametros/formato.ts` | Un valor con los decimales de su parámetro, coma decimal y unidad |
-| `LeyendaGrafico` y los estilos comunes | `src/components/shared/grafico-comun.tsx` | Lo que comparten los gráficos de Estadísticas y de Métricas: ticks, tooltip y leyenda en HTML |
+| `LeyendaGrafico`, `GraficoSoloImpresion` y los estilos comunes | `src/components/shared/grafico-comun.tsx` | Lo que comparten los gráficos de Estadísticas y de Métricas: ticks, tooltip, leyenda en HTML, y el envoltorio, tamaño y escalado del gráfico que solo se imprime (nota 48) |
+| `BotonImprimir` | `src/components/shared/boton-imprimir.tsx` | El botón "Imprimir" de las páginas imprimibles. Solo llama a la impresión del navegador; qué sale en el papel lo decide cada página |
 | **`useBloquesEstadisticas`** | `src/hooks/use-bloques-estadisticas.ts` | Qué bloques de `/estadisticas` están ocultos, en `localStorage`. Lo usan el menú "Personalizar", el envoltorio `BloqueVisible` y el aviso de "no hay bloques visibles": los tres leen el mismo almacén, sin Context. Ver **nota técnica 49** |
 | **`sanitizarTextoBusqueda`** | `src/lib/validations/shared.ts` | Criterio ÚNICO para meter el `?q=` de una búsqueda dentro de un `ilike`: `trim` → `slice(maxLen)` → escape de `%`, `_` y `\`. ⚠ **El escapado va DESPUÉS del recorte de longitud**: al revés, el corte puede partir al medio un par `\%` y dejar un backslash colgado. Lo usan los **4** buscadores por nombre/DNI (`/pacientes`, `GET /api/pacientes`, `/pedidos`, `/certificados`). ⚠ El resultado es para el **patrón**, no para la UI: el texto escapado no vuelve a pantalla (los llamadores mantienen el `q` crudo aparte), y no sirve para un `eq`/`in`/`fts` |
 | `BotonCrearConPermiso` | `src/components/shared/boton-crear-con-permiso.tsx` | Botón de acción que se **deshabilita** (en vez de rebotar contra `/sin-acceso`) cuando falta el permiso. Client Component: lee del `PermisosProvider`, así que sirve en páginas Server que **no** consultan `profiles`, sin agregarles una query. Es **solo UX** — la autorización real la hacen la página destino y el endpoint |
@@ -2527,6 +2540,24 @@ todos nacieron de encontrar el mismo criterio duplicado y divergido en varios ar
       impresión en el navegador, con el botón y con Ctrl+P.
     - **Para sumar otra página:** el atributo en su raíz, `print:hidden` en lo que no deba
       salir, y mirar la vista previa. Si tiene un gráfico responsivo, vale la trampa 3.
+    - **Segunda página imprimible: Métricas del paciente (2026-12-16).** Lo que sumó:
+      - **Piezas compartidas** para no copiar: `BotonImprimir` (`components/shared/`) y, en
+        `grafico-comun.tsx`, `GraficoSoloImpresion` con su tamaño y su estilo de escalado.
+        ⚠ El botón **no se oculta solo**: lo oculta el contenedor de acciones de cada página.
+      - ⚠ **Trampa 5 — una tabla más larga que una hoja.** Tres cosas la cortaban mal:
+        1. La regla general "ninguna card se parte" mandaba la card entera a la hoja
+           siguiente. La card de registros lleva `data-imprimir-partible`, que la exceptúa.
+           Le gana a la regla general por **especificidad**, no por orden.
+        2. `ui/card.tsx` recorta su contenido y `ui/table.tsx` envuelve la tabla en un
+           contenedor con scroll horizontal. **Un contenedor que recorta o scrollea puede
+           paginarse como un bloque indivisible.** En una página imprimible los dos quedan sin
+           recorte. No se tocaron los componentes de `ui/`: se resuelve desde `globals.css`.
+        3. Las filas no se parten, el encabezado de la tabla se repite en cada hoja y el
+           título de la card no queda solo al pie.
+      - La regla del contenedor de la tabla vale para **toda** página imprimible; la de la
+        card partible, solo para la que lleve el atributo.
+      - **Cómo se probó la tabla larga sin tener una:** en el diálogo de impresión, con la
+        escala al 200 %.
 49. **⚠ Preferencias en `localStorage` con `useSyncExternalStore`: el snapshot tiene que ser
     ESTABLE, y conviene guardar lo que se APAGA.** Segundo uso del patrón de
     `use-view-mode.ts`, en `use-bloques-estadisticas.ts` (2026-12-15).
