@@ -441,6 +441,36 @@ selector → cuatro tarjetas → gráfico → dos bloques lado a lado, "Qué pas
   período; y una card con un texto centrado para "sin datos en el período" y para "no se
   pudieron cargar".
 
+- **Leyenda del gráfico:** una lista propia debajo del gráfico (punto de color y nombre de la
+  serie), centrada, en texto secundario chico. No es la de la librería (desde el 2026-12-15).
+- **Acciones del encabezado** (desde el 2026-12-15): dos botones `outline` con ícono a la
+  derecha del título, "Personalizar" e "Imprimir".
+  - "Personalizar" abre un menú con una casilla por bloque, bajo el rótulo "Bloques visibles".
+    **El menú no se cierra al tildar**, para poder cambiar varios seguidos. Si hay algo oculto,
+    al final aparece "Mostrar todo", que sí lo cierra.
+  - Si de los dos bloques de abajo queda uno solo, ocupa todo el ancho; si no queda ninguno,
+    no deja un hueco. Con los cuatro ocultos, una card lo dice y remite a "Personalizar".
+
+### Impresión
+
+La primera página de la app pensada para el papel (2026-12-15). El mecanismo y sus trampas
+están en `CLAUDE.md` → nota técnica 48.
+
+| Sale | No sale |
+|---|---|
+| Título y período | Menú lateral, barra superior y breadcrumb |
+| Una línea con el nombre del médico y "Impreso el dd/mm/aaaa" | La fila del selector de período |
+| Los bloques **visibles**, con sus colores de fondo | Los botones "Personalizar" e "Imprimir" |
+| En la card del gráfico, "Por día", "Por semana" o "Por mes" | Los bloques ocultos con "Personalizar" |
+
+- **El papel sale blanco:** el fondo general de la app no se imprime; sí el fondo tenue del
+  contenedor del título y los colores de barras, pistas e íconos.
+- **Ancho de hoja, unos 700 px:** las tarjetas salen de a dos y los dos bloques de abajo, uno
+  debajo del otro. Ninguna card se parte entre dos hojas.
+- **El gráfico impreso** es una versión de tamaño fijo, sin animación ni tooltip, que se
+  escala al ancho de su card.
+- **Textos solo para el papel:** van en texto secundario chico y ocultos en pantalla.
+
 Ratios calculados desde los valores OKLCH (2026-12-14), no medidos con instrumento.
 
 ---

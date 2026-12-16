@@ -65,7 +65,7 @@ export function Header({
   const roleLabel = userRole === 'medico' ? 'Médico' : 'Asistente'
 
   return (
-    <header className="h-14 border-b border-border bg-card/80 backdrop-blur-sm flex items-center gap-3 px-3 sm:px-4 md:px-6 shrink-0">
+    <header data-shell="header" className="h-14 border-b border-border bg-card/80 backdrop-blur-sm flex items-center gap-3 px-3 sm:px-4 md:px-6 shrink-0">
       {/* ── Hamburguesa (solo móvil) ─────────────────────────── */}
       <button
         id="sidebar-toggle"

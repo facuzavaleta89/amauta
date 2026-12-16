@@ -762,3 +762,60 @@
 }
 .fc-event-custom.estado-apagado .fc-event-title-label,
 .fc-daygrid-event-custom.estado-apagado .fc-daygrid-title-custom { text-decoration: line-through; }
+
+/* ── Impresión de las páginas que lo piden ─────────────────────────────────────
+   El armazón del área autenticada vive en alto fijo con overflow (`h-dvh` y
+   `overflow-hidden` en la raíz, la columna y el <main>; `h-full overflow-y-auto` en
+   el wrapper que scrollea — `layout-shell.tsx`, nota técnica 32). Al imprimir eso
+   CORTA: sale solo lo que entra en la ventana. Estas reglas lo liberan, pero SOLO
+   en una página que lleve `data-pagina-imprimible` (hoy, /estadisticas): el resto
+   de las páginas imprime exactamente igual que antes. Sin JavaScript: alcanza con
+   `:has()`, así que también funciona con Ctrl+P.
+   ⚠ Van FUERA de @layer y SIN !important, a propósito (nota técnica 43): una regla
+   sin capa ya les gana a las utilidades de Tailwind, que viven en una capa; con
+   !important el orden entre capas se INVERTIRÍA y ganaría cualquier utilidad
+   importante de una capa. Los ganchos son los `data-shell` del armazón, no sus
+   clases: la cadena de alturas no se toca.                                      */
+@media print {
+  /* `html` lleva `h-full` y `body` es un flex de `min-h-full`: en flujo normal. */
+  html:has([data-pagina-imprimible]),
+  html:has([data-pagina-imprimible]) body {
+    display: block;
+    height: auto;
+    min-height: 0;
+    overflow: visible;
+  }
+
+  html:has([data-pagina-imprimible]) :is(
+    [data-shell="raiz"],
+    [data-shell="columna"],
+    [data-shell="main"],
+    [data-shell="scroll"]
+  ) {
+    display: block;
+    height: auto;
+    min-height: 0;
+    overflow: visible;
+    animation: none;
+  }
+
+  html:has([data-pagina-imprimible]) :is(
+    [data-shell="sidebar"],
+    [data-shell="header"],
+    [data-shell="backdrop"]
+  ) {
+    display: none;
+  }
+
+  /* Los fondos no se imprimen por defecto: las barras de la lista, sus pistas, los
+     fondos de los íconos y los puntos de la leyenda saldrían en blanco. Se hereda. */
+  [data-pagina-imprimible] {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  /* Ninguna card se parte entre dos hojas. */
+  [data-pagina-imprimible] [data-slot="card"] {
+    break-inside: avoid;
+  }
+}

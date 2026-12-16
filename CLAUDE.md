@@ -90,13 +90,15 @@ Node LTS 20+. Tailwind v4 se configura en `src/app/globals.css` con `@theme`
                        turno-estados.ts (fuente única de etiqueta/ícono de ESTADO del turno — regla 15),
                        difusion.ts (DIFUSION_LIMITE_DIARIO, compartida cliente/servidor)
   /contexts          → permisos-context.tsx (+ MensajesContext para badge no leídos)
-  /hooks             → use-view-mode.ts (preferencia mosaico/lista; los 4 stubs se eliminaron)
+  /hooks             → use-view-mode.ts (preferencia mosaico/lista; los 4 stubs se eliminaron),
+                       use-bloques-estadisticas.ts (bloques ocultos de /estadisticas — nota 49)
   /lib
     /supabase        → client.ts (browser) · server.ts (RSC/actions) · admin.ts (service role, bypass RLS)
     /agenda          → solapamiento.ts (criterio ÚNICO de "franja ocupada" — ver nota 23)
                        estados.ts (módulo NEUTRO: qué estados ocupan la franja — ver nota 23)
     /estadisticas    → periodo.ts (de la URL a los instantes AR del período) ·
-                       metricas.ts (cocientes y filas que muestra la pantalla) — regla 16
+                       metricas.ts (cocientes y filas que muestra la pantalla) — regla 16 ·
+                       bloques.ts (ids y etiquetas de los bloques de la página)
     /pdf /email /whatsapp /validations (schemas Zod) /utils · rate-limit.ts
   /types             → tipos por dominio + index.ts (barrel). Ver sección Tipos.
   proxy.ts           → middleware de Next (⚠ NO crear middleware.ts, ver nota 8)
@@ -557,8 +559,14 @@ cliente de **sesión** — ver regla de negocio 16 y nota técnica 46.
     - **Los asistentes no entran.** No existe un permiso para delegarlo; crearlo exige columna
       en `profiles`, una rama más en `check_permiso()` y tipos. La función de la base lo
       vuelve a exigir: no alcanza con ocultar el ítem del menú.
-    - **Todavía no está:** elegir qué bloques se ven e imprimir (rama siguiente), ni las
-      métricas por paciente. Ver `PENDIENTES.md` → *Hoja de ruta*.
+    - **Personalizar** (desde el 2026-12-15): el médico elige cuáles de los cuatro bloques ve
+      (Resumen, Turnos y consultas, Qué pasó con los turnos, Pacientes). La preferencia se
+      guarda **por navegador, no por cuenta**: lo que oculta en la computadora del consultorio
+      se sigue viendo en el celular. Guardarlo por cuenta exige tocar la base; no se hizo.
+    - **Imprimir** (desde el 2026-12-15): sale **lo que se está viendo**. Los bloques ocultos
+      no se imprimen. Tampoco el menú, la barra superior ni el selector; sí el título, el
+      período, el nombre del médico y la fecha. Ver nota técnica 48.
+    - **Todavía no está:** las métricas por paciente. Ver `PENDIENTES.md` → *Hoja de ruta*.
     - Cómo se ve: `DESIGN.md` → *Estadísticas*.
 
 ---
@@ -1040,7 +1048,11 @@ la hoja de ruta de diciembre (`PENDIENTES.md` → *Hoja de ruta*). ⚠ **Ninguna
   independientes contra la base, y coincidieron (turnos, consultas, pacientes atendidos y
   pacientes con más de una consulta, para un mes y para todo el historial).
 - Ver **regla de negocio 16** y **notas técnicas 46 y 47**.
-- **Falta la rama 2:** menú "Personalizar" (mostrar u ocultar bloques) e imprimir.
+- **Rama 2 de 2 — `feat/estadisticas-personalizar-imprimir`, SIN migración** (2026-12-15).
+  Menú "Personalizar" (mostrar u ocultar bloques, recordado en el navegador) y botón
+  "Imprimir". Es la **primera página de la app que imprime bien** desde el navegador; el
+  mecanismo quedó disponible para las demás. Ver **notas técnicas 48 y 49**. Con esto la
+  sección Estadísticas queda **completa** respecto de lo pedido.
 
 **Pendiente:** ver `PENDIENTES.md` (pulidos finales en tres bloques: Funcional,
 Seguridad, Estético), la **migración de región de Supabase** (⚠ ya hay pacientes reales
@@ -1170,6 +1182,7 @@ todos nacieron de encontrar el mismo criterio duplicado y divergido en varios ar
 | **`ESTADO_STYLES`**, **`ESTADOS`**, **`estadoStyle`** | `src/constants/turno-estados.ts` | Fuente ÚNICA de etiqueta, ícono, `mostrarEnCalendario` y `apagado` de cada estado de turno. La usan el calendario, el selector y las acciones rápidas del modal, y el dashboard. ⚠ `apagado` **se deriva** de `OCUPA_LA_FRANJA`, no se escribe a mano. Ver **regla de negocio 15** |
 | **`resolverPeriodo`**, `describirRango`, `diaLargo` | `src/lib/estadisticas/periodo.ts` | De los parámetros de la URL de `/estadisticas` a los **instantes** que recibe la RPC. Puro, sin I/O: recibe "hoy" como parámetro para poder probarlo. La aritmética de días va con `Date.UTC` (no depende de la zona del runtime) y los límites con `parseFechaHoraAR`. Acá vive `FECHA_MINIMA_PERSONALIZADO`, que va **atada** a `v_piso` de la 049 (nota 47). Ver **regla de negocio 16** |
 | **`ausentismo`**, `conteoAusentismo`, `reatencion`, `resultadosTurnos`, `formatPorcentaje` | `src/lib/estadisticas/metricas.ts` | Cocientes y filas que muestra `/estadisticas`, derivados de los conteos crudos de la RPC. El porcentaje y el texto de la tarjeta de ausentismo salen del **mismo** numerador y denominador. Acá vive `INICIO_REGISTRO_ESTADOS` |
+| **`useBloquesEstadisticas`** | `src/hooks/use-bloques-estadisticas.ts` | Qué bloques de `/estadisticas` están ocultos, en `localStorage`. Lo usan el menú "Personalizar", el envoltorio `BloqueVisible` y el aviso de "no hay bloques visibles": los tres leen el mismo almacén, sin Context. Ver **nota técnica 49** |
 | **`sanitizarTextoBusqueda`** | `src/lib/validations/shared.ts` | Criterio ÚNICO para meter el `?q=` de una búsqueda dentro de un `ilike`: `trim` → `slice(maxLen)` → escape de `%`, `_` y `\`. ⚠ **El escapado va DESPUÉS del recorte de longitud**: al revés, el corte puede partir al medio un par `\%` y dejar un backslash colgado. Lo usan los **4** buscadores por nombre/DNI (`/pacientes`, `GET /api/pacientes`, `/pedidos`, `/certificados`). ⚠ El resultado es para el **patrón**, no para la UI: el texto escapado no vuelve a pantalla (los llamadores mantienen el `q` crudo aparte), y no sirve para un `eq`/`in`/`fts` |
 | `BotonCrearConPermiso` | `src/components/shared/boton-crear-con-permiso.tsx` | Botón de acción que se **deshabilita** (en vez de rebotar contra `/sin-acceso`) cuando falta el permiso. Client Component: lee del `PermisosProvider`, así que sirve en páginas Server que **no** consultan `profiles`, sin agregarles una query. Es **solo UX** — la autorización real la hacen la página destino y el endpoint |
 
@@ -2411,3 +2424,69 @@ todos nacieron de encontrar el mismo criterio duplicado y divergido en varios ar
       anotado en `PENDIENTES.md` → Bloque A → *Estadísticas*.
     - **Regla para el próximo campo de fecha:** se confirma con una acción explícita (botón,
       envío del formulario o salir del campo), y el servidor valida un rango razonable de años.
+48. **⚠⚠ La app NO imprime bien desde el navegador, salvo las páginas que lo piden. Cómo se
+    pide, y las cuatro trampas de imprimir.** Hecho para `/estadisticas` el 2026-12-15.
+    - **Por qué no imprime:** el contenido de toda el área autenticada vive dentro de la
+      cadena de contenedores de alto fijo y `overflow` del armazón (nota 32). Con Ctrl+P sale
+      solo lo que entra en la ventana, cortado en la primera hoja. Eso sigue siendo así en
+      **todas las páginas que no lo piden**, a propósito: no se cambió su comportamiento.
+    - **Cómo lo pide una página:** su contenedor raíz lleva el atributo
+      `data-pagina-imprimible`. El bloque `@media print` del final de `globals.css` se
+      condiciona con `html:has([data-pagina-imprimible])` —sin JavaScript— y, solo ahí, deja
+      los contenedores del armazón en flujo normal y oculta sidebar, header y backdrop.
+    - **Los `data-shell` de `layout-shell.tsx`, `sidebar.tsx` y `header.tsx` son SOLO para
+      esas reglas.** No tienen efecto en pantalla. ⚠ Las **clases** de la cadena de alturas no
+      se tocaron y no hay que tocarlas (nota 32): por eso se apunta por atributo y no por clase.
+    - ⚠ **Trampa 1 — capas, otra vez (nota 43).** Las reglas de impresión van **sin capa y sin
+      `!important`**: una regla sin capa les gana a las utilidades de Tailwind, que viven en
+      una. Con `!important` el orden entre capas **se invierte** y ganarían las utilidades.
+    - ⚠ **Trampa 2 — los fondos no se imprimen.** Por defecto el navegador descarta los
+      colores de fondo: las barras de las listas, sus pistas y los fondos de los íconos
+      salían en blanco. La página lleva `print-color-adjust: exact` (y su prefijo), que se
+      hereda. El fondo general de la app queda fuera, así que el papel sale blanco.
+    - ⚠ **Trampa 3 — entre Ctrl+P y la captura de la hoja NO corre JavaScript.** Un gráfico
+      responsivo se queda con el ancho de la pantalla y sale cortado. Por eso
+      `turnos-chart.tsx` dibuja **dos** gráficos con la misma definición: el de pantalla
+      (responsivo, con tooltip y animación, que no se imprime) y uno **solo para imprimir**, de
+      tamaño fijo y sin animación, que se escala al ancho de la hoja con CSS gracias al
+      `viewBox` del `svg`.
+      - ⚠ El de impresión vive **fuera de la vista**, no con `display: none`: recharts mide
+        texto en el DOM, y un elemento sin caja mide cero.
+      - ⚠ La leyenda es **HTML propio**, no el componente de recharts: ese se posiciona en
+        absoluto con anchos en píxeles y no acompaña al gráfico cuando se escala.
+      - Costo aceptado: el gráfico se dibuja dos veces en cada render.
+    - ⚠ **Trampa 4 — lo que es solo para el papel se calcula al RENDERIZAR, no al imprimir.**
+      "Impreso el …" es el día en que se cargó la página. Si queda abierta de un día para otro
+      sin recargar, sale la fecha anterior. Aceptado: cada cambio de período vuelve a
+      renderizar.
+    - **Ninguna card se parte entre dos hojas** (`break-inside: avoid` sobre las cards de la
+      página imprimible).
+    - **Verificación:** nada de esto se puede comprobar compilando. Se revisó el CSS generado
+      por el build (qué regla quedó en qué capa) y después se miró la vista previa de
+      impresión en el navegador, con el botón y con Ctrl+P.
+    - **Para sumar otra página:** el atributo en su raíz, `print:hidden` en lo que no deba
+      salir, y mirar la vista previa. Si tiene un gráfico responsivo, vale la trampa 3.
+49. **⚠ Preferencias en `localStorage` con `useSyncExternalStore`: el snapshot tiene que ser
+    ESTABLE, y conviene guardar lo que se APAGA.** Segundo uso del patrón de
+    `use-view-mode.ts`, en `use-bloques-estadisticas.ts` (2026-12-15).
+    - ⚠ **`getSnapshot` devuelve el STRING CRUDO de `localStorage`, no la lista parseada.**
+      React compara snapshots por identidad: un array nuevo en cada llamada es "otro valor"
+      cada vez y el componente entra en bucle. El parseo va aparte, memoizado, y descarta JSON
+      inválido e ids que no existen.
+    - **Se guardan los bloques OCULTOS, no los visibles.** Un bloque que se agregue más
+      adelante nace visible para todos, sin migrar la preferencia de nadie. Sin ocultos, la
+      clave se borra.
+    - **Al escribir se parte de lo guardado en ese momento**, no del valor del último render:
+      dos cambios seguidos no se pisan.
+    - **En el servidor y en la hidratación todo está visible**, así que al recargar la página
+      un bloque oculto se ve un instante y desaparece. **Aceptado.** Evitarlo exige guardar la
+      preferencia en una cookie, que el servidor sí puede leer; no se hizo.
+    - **Varios componentes comparten el estado sin Context:** el almacén es el propio
+      `localStorage` más una lista de suscriptores a nivel de módulo. `localStorage` no avisa a
+      la pestaña que escribe, así que al guardar se notifica a mano; el evento `storage`
+      sincroniza las demás pestañas.
+    - **El envoltorio de cada bloque no agrega ningún elemento** (devuelve sus hijos o nada).
+      La grilla de los dos bloques de abajo depende de eso: se acomoda sola con CSS cuando
+      queda un solo hijo o ninguno, sin recibir el estado.
+    - Claves vigentes: `amauta:view:notas`, `amauta:view:difusion` y
+      `amauta:bloques:estadisticas`. Convención: `amauta:<qué>:<sección>`.

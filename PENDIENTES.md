@@ -30,9 +30,10 @@ decidido**: es el punto de partida para cuando se llegue a ese paso.
 1. **✅ Estética y funciones chicas — HECHO (2026-12-08 al 2026-12-11).** Ver la sección de
    abajo, *Tanda de diciembre de 2026*.
 2. **🔶 Secciones nuevas — EN CURSO.**
-   - **Estadísticas:** rama 1 ✅ (2026-12-14, migración 049). Falta la rama 2: personalizar e
-     imprimir.
-   - Después: **Métricas del paciente** (pedido nuevo del 2026-12-14) y **Contabilidad**.
+   - **✅ Estadísticas — COMPLETA** (2026-12-14 y 2026-12-15, migración 049): la sección,
+     "Personalizar" e imprimir.
+   - **⬜ Sigue: Métricas del paciente** (pedido del 2026-12-14), y después **Contabilidad**,
+     que sigue sin definir.
 3. **⬜ Generalización de la app** a otras profesiones de la salud (nutricionistas,
    psiquiatras, psicólogos, médicos clínicos…). **Decidido:** apunta a un **producto abierto,
    con registro y cobro**, no a invitar a mano a unos pocos colegas.
@@ -67,9 +68,24 @@ para mostrar u ocultar bloques, en lugar de un armador libre de gráficos. Las d
 exactas de cada número están en `CLAUDE.md` → regla de negocio 16.
 
 - **✅ Rama 1 — la sección y sus datos** (`feat/estadisticas-seccion`, migración 049).
-- **⬜ Rama 2 — "Personalizar" e imprimir.** Casillas para mostrar u ocultar cada bloque,
-  recordadas en el navegador, y un botón que imprime o guarda en PDF la página tal como está,
-  con el período en el encabezado.
+- **✅ Rama 2 — "Personalizar" e imprimir** (`feat/estadisticas-personalizar-imprimir`,
+  2026-12-15, sin migración). Casillas para mostrar u ocultar cada bloque y un botón que
+  imprime o guarda en PDF lo que se está viendo.
+- **⬜ ABIERTO (2026-12-15) — el resto de la app no imprime bien desde el navegador.** Con
+  Ctrl+P, cualquier página que no sea Estadísticas sale cortada al alto de la ventana y con
+  el menú lateral. No es nuevo: siempre fue así, y para pedidos, certificados e historia clínica
+  existe la descarga en PDF. El mecanismo ya está hecho: sumar un atributo a la página y
+  revisar su vista previa (`CLAUDE.md` → nota técnica 48). Candidatas si alguien lo pide: el
+  listado de pacientes y la agenda del día.
+- **⬜ DECISIÓN VIGENTE — "Personalizar" se recuerda por navegador, no por cuenta.** Lo que el
+  médico oculta en una computadora no se oculta en el celular. Guardarlo por cuenta exige una
+  columna o tabla de preferencias; se hace si alguien lo pide.
+- **⬜ A OBSERVAR — al recargar, un bloque oculto se ve un instante.** Aceptado. Si molesta,
+  la salida es guardar la preferencia en una cookie (`CLAUDE.md` → nota técnica 49).
+- **⬜ A OBSERVAR — el gráfico se dibuja dos veces** (pantalla e impresión). Con el tope de 400
+  intervalos no debería notarse; si la sección se siente lenta, es lo primero a mirar.
+- **⬜ A SABER — "Impreso el" es el día en que se cargó la página**, no el del momento de
+  imprimir. Con la página abierta de un día para otro sin recargar, sale la fecha anterior.
 - **⬜ ABIERTO (2026-12-14) — el formulario de turnos acepta cualquier año.** Hay un turno con
   fecha en el **año 0006**, cargado por error de tipeo en una cuenta de prueba (no se ve en el
   calendario: nadie navega hasta ahí). Estadísticas ya no se rompe con ese dato (ignora fechas

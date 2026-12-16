@@ -3,12 +3,20 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { describirRango, type PeriodoResuelto } from '@/lib/estadisticas/periodo'
 import { estadisticasConsultorioSchema } from '@/lib/validations/estadisticas.schema'
 import type { EstadisticasConsultorio, Granularidad } from '@/types'
+import { BloqueVisible, SinBloquesVisibles } from './bloque-visible'
 import { EstadisticasTarjetas } from './estadisticas-tarjetas'
 import { PacientesResumen } from './pacientes-resumen'
 import { TurnosChart } from './turnos-chart'
 import { TurnosResultados } from './turnos-resultados'
 
 type Supabase = Awaited<ReturnType<typeof createClient>>
+
+/** Texto solo-impresión de la card del gráfico: el selector de agrupación no se imprime. */
+const AGRUPADO_POR: Record<Granularidad, string> = {
+  dia: 'Por día',
+  semana: 'Por semana',
+  mes: 'Por mes',
+}
 
 /**
  * Llama a la RPC y valida la respuesta. Devuelve `null` ante cualquier falla —RPC
@@ -72,35 +80,52 @@ export async function EstadisticasContenido({ periodo }: { periodo: PeriodoResue
     )
   }
 
+  // Los avisos de arriba (error, sin datos) no dependen de "Personalizar": se ven siempre.
   return (
     <div className="space-y-6">
-      <div className="space-y-2">
-        <EstadisticasTarjetas datos={datos} anterior={anterior} />
-        {periodo.anterior && anterior && (
-          <p className="text-xs text-muted-foreground">
-            Período anterior: {describirRango(periodo.anterior.desdeDia, periodo.anterior.hastaDia)}.
-          </p>
-        )}
+      <BloqueVisible id="resumen">
+        <div className="space-y-2">
+          <EstadisticasTarjetas datos={datos} anterior={anterior} />
+          {periodo.anterior && anterior && (
+            <p className="text-xs text-muted-foreground">
+              Período anterior: {describirRango(periodo.anterior.desdeDia, periodo.anterior.hastaDia)}.
+            </p>
+          )}
+        </div>
+      </BloqueVisible>
+
+      <BloqueVisible id="evolucion">
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base font-semibold">Turnos y consultas</CardTitle>
+            <p className="hidden text-sm text-muted-foreground print:block">
+              {AGRUPADO_POR[datos.granularidad]}
+            </p>
+          </CardHeader>
+          <CardContent>
+            <TurnosChart
+              serie={datos.serie}
+              granularidad={datos.granularidad}
+              totalTurnos={datos.turnos.total}
+              totalConsultas={datos.consultas.total}
+            />
+          </CardContent>
+        </Card>
+      </BloqueVisible>
+
+      {/* ⚠ `BloqueVisible` no agrega elementos: los hijos directos de la grilla son las
+          cards. Si queda una sola, ocupa las dos columnas (`only:`); si no queda ninguna,
+          la grilla se oculta (`empty:`) y no deja un hueco en el `space-y`. */}
+      <div className="grid grid-cols-1 gap-4 empty:hidden lg:grid-cols-2 lg:*:only:col-span-2">
+        <BloqueVisible id="turnos">
+          <TurnosResultados datos={datos} />
+        </BloqueVisible>
+        <BloqueVisible id="pacientes">
+          <PacientesResumen datos={datos} />
+        </BloqueVisible>
       </div>
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base font-semibold">Turnos y consultas</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <TurnosChart
-            serie={datos.serie}
-            granularidad={datos.granularidad}
-            totalTurnos={datos.turnos.total}
-            totalConsultas={datos.consultas.total}
-          />
-        </CardContent>
-      </Card>
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <TurnosResultados datos={datos} />
-        <PacientesResumen datos={datos} />
-      </div>
+      <SinBloquesVisibles />
     </div>
   )
 }
