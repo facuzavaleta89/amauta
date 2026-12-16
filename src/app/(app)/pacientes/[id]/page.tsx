@@ -5,7 +5,7 @@ import { PacienteAcciones } from '@/components/pacientes/paciente-acciones'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Pencil, CalendarDays, Phone, Mail, MapPin, ShieldCheck, FileText, ClipboardList, Award, Archive, FolderOpen } from 'lucide-react'
+import { Pencil, CalendarDays, Phone, Mail, MapPin, ShieldCheck, FileText, ClipboardList, Award, Archive, FolderOpen, ChartLine } from 'lucide-react'
 import Link from 'next/link'
 import PageHeader from '@/components/shared/page-header'
 import { resolverObraSocial, SIN_OBRA_SOCIAL_LABEL } from '@/lib/pacientes/obra-social'
@@ -340,6 +340,20 @@ export default async function PacienteDetailPage({ params, searchParams }: Props
           <Button variant="outline" className="gap-2" disabled>
             <FolderOpen className="h-4 w-4" />
             Estudios
+          </Button>
+        )}
+        {/* Métricas: solo lectura de la HC, así que tampoco depende de `archivado`. */}
+        {puedeVerHistoria ? (
+          <Button variant="outline" className="gap-2" asChild>
+            <Link href={`/pacientes/${id}/metricas`}>
+              <ChartLine className="h-4 w-4" />
+              Métricas
+            </Link>
+          </Button>
+        ) : (
+          <Button variant="outline" className="gap-2" disabled>
+            <ChartLine className="h-4 w-4" />
+            Métricas
           </Button>
         )}
       </div>

@@ -9,6 +9,13 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
+import {
+  COLOR_EJE_GRAFICO,
+  LeyendaGrafico,
+  TICK_GRAFICO,
+  TOOLTIP_CONTENT_STYLE,
+  TOOLTIP_LABEL_STYLE,
+} from '@/components/shared/grafico-comun'
 import { formatFechaAR, parseFechaHoraAR } from '@/lib/utils/format-date'
 import type { EstadisticasIntervalo, Granularidad } from '@/types'
 
@@ -36,8 +43,6 @@ const ALTO_PANTALLA = 300
  */
 const IMPRESION = { ancho: 640, alto: 280 }
 
-const TICK = { fill: 'var(--muted-foreground)', fontSize: 12 }
-
 /**
  * ⚠ `desde` es una FECHA DE CALENDARIO, no un instante: `new Date('2026-12-01')` es
  * medianoche UTC y en AR se mostraría como 30 de noviembre. Se ancla al mediodía AR.
@@ -54,15 +59,15 @@ function formatearDia(dia: string, patron: string): string {
 function ejesYBarras(animar: boolean) {
   return (
     <>
-      <CartesianGrid vertical={false} stroke="var(--border)" strokeDasharray="3 3" />
+      <CartesianGrid vertical={false} stroke={COLOR_EJE_GRAFICO} strokeDasharray="3 3" />
       <XAxis
         dataKey="eje"
         tickLine={false}
-        axisLine={{ stroke: 'var(--border)' }}
-        tick={TICK}
+        axisLine={{ stroke: COLOR_EJE_GRAFICO }}
+        tick={TICK_GRAFICO}
         minTickGap={12}
       />
-      <YAxis allowDecimals={false} tickLine={false} axisLine={false} tick={TICK} />
+      <YAxis allowDecimals={false} tickLine={false} axisLine={false} tick={TICK_GRAFICO} />
       {SERIES.map((s) => (
         <Bar
           key={s.clave}
@@ -74,23 +79,6 @@ function ejesYBarras(animar: boolean) {
         />
       ))}
     </>
-  )
-}
-
-/**
- * Leyenda propia, en HTML y no con `<Legend>` de recharts: esa se posiciona en absoluto
- * con anchos en píxeles, que no acompañan al gráfico cuando se escala al imprimir.
- */
-function Leyenda() {
-  return (
-    <ul className="mt-3 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-      {SERIES.map((s) => (
-        <li key={s.clave} className="flex items-center gap-1.5">
-          <span aria-hidden className="size-2 rounded-full" style={{ backgroundColor: s.color }} />
-          {s.nombre}
-        </li>
-      ))}
-    </ul>
   )
 }
 
@@ -137,14 +125,8 @@ export function TurnosChart({ serie, granularidad, totalTurnos, totalConsultas }
             <Tooltip
               cursor={{ fill: 'var(--muted)' }}
               labelFormatter={(_, payload) => payload?.[0]?.payload?.detalle ?? ''}
-              contentStyle={{
-                background: 'var(--popover)',
-                border: '1px solid var(--border)',
-                borderRadius: 'var(--radius)',
-                color: 'var(--popover-foreground)',
-                fontSize: 12,
-              }}
-              labelStyle={{ color: 'var(--foreground)', fontWeight: 600, marginBottom: 4 }}
+              contentStyle={TOOLTIP_CONTENT_STYLE}
+              labelStyle={TOOLTIP_LABEL_STYLE}
             />
           </BarChart>
         </ResponsiveContainer>
@@ -175,7 +157,7 @@ export function TurnosChart({ serie, granularidad, totalTurnos, totalConsultas }
         </BarChart>
       </div>
 
-      <Leyenda />
+      <LeyendaGrafico series={SERIES} />
     </div>
   )
 }
