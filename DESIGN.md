@@ -475,6 +475,47 @@ Ratios calculados desde los valores OKLCH (2026-12-14), no medidos con instrumen
 
 ---
 
+## Métricas del paciente
+
+Subpágina de la ficha (2026-12-16), de tipo detalle: ancho acotado y alineada a la izquierda.
+Qué muestra y qué no: `CLAUDE.md` → regla de negocio 17.
+
+**Orden de la página:** encabezado (con volver a la ficha y un botón a la historia clínica) →
+selector de métrica → una card con el resumen y el gráfico → una card con la tabla de
+registros.
+
+- **Selector:** una lista desplegable agrupada por módulo, con el nombre del módulo como
+  encabezado de grupo y la cantidad de registros al lado de cada métrica, por ejemplo
+  "Peso (5)". **Solo lista lo que ese paciente tiene cargado.**
+- **Resumen, arriba del gráfico:** por cada serie, el último valor con su fecha y, si hay dos
+  o más, el cambio desde el primero con signo ("−2,6 kg desde el 2 sep 2026"). Si el cambio
+  redondea a cero, dice "Sin cambios desde el …".
+  ⚠⚠ **Sin verde ni rojo, sin flechas.** El cambio va en el color de texto normal: la app no
+  dice si subir o bajar es bueno. En las métricas de dos series, cada una lleva el mismo punto
+  de color que su línea.
+- **Gráfico de líneas:**
+  - eje horizontal de **tiempo real**, con hasta cinco marcas de fecha;
+  - eje vertical ajustado a los datos, **no desde cero**, con algo de aire arriba y abajo: en
+    un peso que va de 85 a 82, lo que importa es la diferencia;
+  - **líneas rectas** entre puntos, con un punto visible por registro;
+  - si a una serie le falta un valor intermedio, la línea sigue hasta el siguiente;
+  - primera serie en `--chart-1` y segunda en `--chart-2`, **por posición** y no por parámetro;
+  - leyenda propia debajo solo cuando hay dos series;
+  - el detalle al pasar el mouse muestra la fecha completa y cada valor con su unidad.
+- **Con un solo registro:** no se dibuja el gráfico. Van el resumen, la tabla y un aviso en
+  caja (borde, fondo tenue, texto secundario chico).
+- **Tabla de registros:** de la consulta más reciente a la más vieja; una columna por serie,
+  con la unidad en el encabezado; una raya donde falta el valor.
+- **Números:** coma decimal y los decimales que declara cada parámetro. El signo de
+  porcentaje va pegado al número; las demás unidades, con un espacio.
+- **Sin valores cargados:** una card con el texto centrado que explica que se cargan en las
+  consultas y que cuentan las finalizadas.
+
+Los estilos de ejes, del detalle al pasar el mouse y de la leyenda son **los mismos que en
+Estadísticas**: salen de un único archivo compartido. Un cambio ahí afecta a los dos gráficos.
+
+---
+
 ## Convenciones visuales
 
 - **Bordes:** `1px` con `--border` (elegido más notorio de lo habitual para dar
