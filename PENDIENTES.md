@@ -32,7 +32,9 @@ decidido**: es el punto de partida para cuando se llegue a ese paso.
 2. **🔶 Secciones nuevas — EN CURSO.**
    - **✅ Estadísticas — COMPLETA** (2026-12-14 y 2026-12-15, migración 049): la sección,
      "Personalizar" e imprimir.
-   - **⬜ Sigue: Métricas del paciente** (pedido del 2026-12-14), y después **Contabilidad**,
+   - **🔶 Métricas del paciente — EN CURSO:** rama 1 ✅ (2026-12-16: el catálogo de
+     parámetros y la página). Falta la rama 2: imprimir.
+   - **⬜ Después: Contabilidad**,
      que sigue sin definir.
 3. **⬜ Generalización de la app** a otras profesiones de la salud (nutricionistas,
    psiquiatras, psicólogos, médicos clínicos…). **Decidido:** apunta a un **producto abierto,
@@ -108,7 +110,48 @@ exactas de cada número están en `CLAUDE.md` → regla de negocio 16.
 - **⬜ A OBSERVAR — el contraste de la serie "Consultas realizadas"** está en 3.1:1 contra un
   umbral de 3. Si se retoca ese color, volver a medir (`DESIGN.md` → *Estadísticas*).
 
-**Métricas del paciente — pedido del 2026-12-14, SIN EMPEZAR**
+**Métricas del paciente — estado al 2026-12-16**
+
+- **✅ Rama 1 — catálogo de parámetros y página de Métricas** (`feat/metricas-paciente`, sin
+  migración). El catálogo es la **primera pieza de la generalización**: `CLAUDE.md` → nota
+  técnica 50 y regla de negocio 17.
+- **⬜ Rama 2 — imprimir Métricas**, con el mecanismo que ya usa Estadísticas.
+- **⬜ ABIERTO — la tabla de registros no enlaza a su consulta.** La historia clínica no tiene
+  una dirección por consulta: se elige con un clic dentro de la pantalla. Hacerlo es agregar
+  un parámetro en la dirección de la historia clínica y que abra esa consulta al entrar.
+- **⬜ PARA LA GENERALIZACIÓN — decidir qué pasa con los "campos extra".** La consulta ya
+  tiene un campo flexible (`campos_extra`), pero de texto libre: sin clave estable, sin unidad
+  y sin número garantizado, así que no entra en Métricas. Hay que decidir si se reemplaza por
+  parámetros propios con tipo, si conviven o si se migran. Sus dos secciones son el mismo
+  concepto que los módulos del catálogo, con otros nombres.
+- **⬜ PARA LA GENERALIZACIÓN — el formulario, la vista y el PDF de la consulta todavía no leen
+  del catálogo.** Tres síntomas de lo mismo:
+  - las etiquetas de un mismo parámetro difieren entre vista, formulario, validación y PDF
+    ("FC" contra "Frecuencia cardíaca", "LDL" contra "Colesterol LDL");
+  - la fórmula del IMC está escrita cuatro veces;
+  - el paso de los campos numéricos no coincide con los decimales del catálogo: la glucemia
+    acepta un decimal y Métricas la muestra sin decimales. Hoy ningún valor guardado tiene
+    decimales de más (verificado el 2026-12-16), así que no se ve.
+- **⬜ A SABER — una medición hoy siempre sale de una consulta.** Si algún día hay valores que
+  no vienen de una consulta (controles que cargue el paciente, por ejemplo), hay que ampliar
+  el tipo. Es un cambio mecánico.
+- **⬜ A SABER — Métricas trae todas las consultas finalizadas del paciente.** Con el tope de
+  1.000 filas por pedido, un paciente con más de 1.000 perdería las más recientes sin aviso.
+  Inalcanzable con consultas; a revisar si aparecen parámetros de carga muy frecuente.
+- **⬜ MENOR — la vista de la consulta y el PDF ocultan un valor igual a cero.** Inofensivo:
+  la validación no deja guardar un cero en ningún parámetro.
+- **⬜ MENOR — la edad en la ficha del paciente puede dar un año de más** la víspera del
+  cumpleaños, entre las 21 y las 24 de Argentina: se calcula con la fecha del servidor, que
+  está en UTC. Misma familia que `CLAUDE.md` → nota técnica 41.
+- **⬜ MENOR — `estudios/page.tsx` y la ficha no filtran el paciente por consultorio de forma
+  explícita**, a diferencia de la historia clínica y de Métricas. La RLS lo cubre; es un
+  segundo guardián que falta, no un hueco.
+- **⬜ DATOS DE PRUEBA GENERADOS (2026-12-16).** En el consultorio de prueba de desarrollo hay
+  19 consultas finalizadas inventadas, en dos pacientes, para poder ver los gráficos. Tienen
+  la observación `DATO DE PRUEBA generado el 2026-12-16 para probar Métricas.` Inflan las
+  estadísticas de **esa** cuenta. Se borran filtrando por esa observación.
+
+**Métricas del paciente — el pedido original (2026-12-14) y lo relevado**
 
 Una subsección dentro de la ficha de cada paciente, con un selector de parámetro y su evolución
 en el tiempo (peso, presión, glucemia…; también se pidió la dosis de la medicación).
@@ -135,8 +178,8 @@ Lo relevado contra la base el 2026-12-14 (conteo global, **cuentas de prueba inc
   Métricas no se rehace. Los campos propios que agregue un profesional tienen que tener tipo.
 - **Orden acordado:** Estadísticas → catálogo y Métricas (sobre los datos numéricos que ya
   existen) → generalización, con la medicación estructurada incluida.
-- Existe la ruta `pacientes/[id]/evolucion`, hoy vacía (un archivo de una línea), y el
-  breadcrumb ya tiene su etiqueta.
+- ✅ La ruta vacía `pacientes/[id]/evolucion` se borró el 2026-12-16: la reemplaza
+  `pacientes/[id]/metricas`.
 
 **Contabilidad — SIN DEFINIR.** No se construye hasta responder:
 

@@ -17,7 +17,7 @@ const routeLabels: Record<string, string> = {
   nueva: 'Nueva',
   historia: 'Historia Clínica',
   estudios: 'Estudios',
-  evolucion: 'Evolución',
+  metricas: 'Métricas',
   perfil: 'Perfil',
   mensajes: 'Mensajes',
   notificaciones: 'Notificaciones',

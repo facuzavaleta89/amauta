@@ -34,8 +34,16 @@ ver `PENDIENTES.md`).
 > real hay que filtrar por ese consultorio), y un dato raro en otro tenant es casi seguro una
 > prueba, no un problema de un médico.
 >
+> **Datos de prueba generados (2026-12-16):** en el consultorio de prueba principal de
+> desarrollo hay **19 consultas finalizadas inventadas**, en dos pacientes, con valores que
+> evolucionan entre junio de 2025 y diciembre de 2026. Se cargaron por SQL para poder probar
+> Métricas, a pedido expreso y solo en ese consultorio. Se reconocen por la observación
+> `DATO DE PRUEBA generado el 2026-12-16 para probar Métricas.` y se pueden borrar filtrando
+> por ella. ⚠ Fue una **excepción puntual**: la regla sigue siendo que la base se consulta en
+> solo lectura y que las migraciones las corre una persona en el SQL Editor.
+>
 > **Hoja de ruta vigente (diciembre de 2026):** 1) estética y funciones chicas —✅ hecho—,
-> 2) secciones nuevas —🔶 Estadísticas en curso; después Métricas del paciente y
+> 2) secciones nuevas —✅ Estadísticas; 🔶 Métricas del paciente en curso; después
 > Contabilidad—, 3) generalización a otras profesiones de la salud. El detalle está en
 > `PENDIENTES.md` → *Hoja de ruta*.
 
@@ -75,6 +83,7 @@ Node LTS 20+. Tailwind v4 se configura en `src/app/globals.css` con `@theme`
       /dashboard /pacientes /turnero /pedidos /certificados /difusion
       /recetas /perfil /notas /mensajes /notificaciones /sin-acceso
       /estadisticas  → solo médico, solo lectura (regla 16)
+      /pacientes/[id]/metricas → evolución de los parámetros del paciente (regla 17)
     /api             → Route Handlers (CRUD, PDF, cron, difusión)
     /onboarding      → flujo de vinculación de asistentes
     /verificar/[codigo] → verificación pública de documentos por QR (sin login)
@@ -82,9 +91,10 @@ Node LTS 20+. Tailwind v4 se configura en `src/app/globals.css` con `@theme`
   /components
     /ui              → shadcn/ui (button, card, dialog, form, table, tabs…)
     /layout          → layout-shell, sidebar, header, breadcrumb, notificaciones
-    /shared          → reutilizables (qr-verificacion, page-header…)
+    /shared          → reutilizables (qr-verificacion, page-header, grafico-comun…)
     /pacientes /turnero /pedidos /certificados /difusion /perfil
     /mensajes /notas /notificaciones /dashboard /recetas /estadisticas
+    /pacientes/metricas → selector, resumen, gráfico y tabla de Métricas
   /constants         → nav-items.ts (navegación por rol+permiso),
                        turno-categorias.ts (fuente única de etiqueta/ícono/color de categoría),
                        turno-estados.ts (fuente única de etiqueta/ícono de ESTADO del turno — regla 15),
@@ -99,6 +109,9 @@ Node LTS 20+. Tailwind v4 se configura en `src/app/globals.css` con `@theme`
     /estadisticas    → periodo.ts (de la URL a los instantes AR del período) ·
                        metricas.ts (cocientes y filas que muestra la pantalla) — regla 16 ·
                        bloques.ts (ids y etiquetas de los bloques de la página)
+    /parametros      → ⚠ el CATÁLOGO de parámetros clínicos y lo único que los nombra
+                       (regla 17, nota 50): catalogo.ts · calculos.ts · mediciones.ts ·
+                       metricas.ts · formato.ts
     /pdf /email /whatsapp /validations (schemas Zod) /utils · rate-limit.ts
   /types             → tipos por dominio + index.ts (barrel). Ver sección Tipos.
   proxy.ts           → middleware de Next (⚠ NO crear middleware.ts, ver nota 8)
@@ -568,6 +581,34 @@ cliente de **sesión** — ver regla de negocio 16 y nota técnica 46.
       período, el nombre del médico y la fecha. Ver nota técnica 48.
     - **Todavía no está:** las métricas por paciente. Ver `PENDIENTES.md` → *Hoja de ruta*.
     - Cómo se ve: `DESIGN.md` → *Estadísticas*.
+17. **Métricas del paciente: qué muestra y qué no** (2026-12-16). En la ficha de cada paciente,
+    botón "Métricas": la evolución en el tiempo de sus valores clínicos.
+    - **Sale de las consultas `finalizada`** del paciente, por `fecha_hora`. Un borrador no
+      cuenta: es provisorio (regla 1).
+    - **Quién la ve:** el médico y los asistentes con `ver_historia_clinica`. Son los mismos
+      datos que ya se leen en la historia clínica; **no hay permiso nuevo**.
+    - **Qué se puede elegir:** solo las métricas para las que **ese** paciente tiene al menos
+      un valor. La lista sale del **catálogo de parámetros** (nota técnica 50), agrupada por
+      módulo; la página no conoce ningún parámetro.
+    - **Hoy hay ocho métricas:** Peso, IMC, Presión arterial (sistólica y diastólica),
+      Frecuencia cardíaca, Glucemia (ayunas y postprandial), HbA1c, Triglicéridos y Colesterol
+      (LDL y HDL). **Talla y temperatura están en el catálogo pero no se grafican:** una no
+      cambia en adultos y la otra es un dato del momento.
+    - **IMC:** se calcula con el peso y la talla de la **misma** consulta, a un decimal. Es la
+      regla que ya usan la vista de la consulta, su formulario y el PDF. Por eso el IMC falta
+      en las consultas sin talla, aunque el paciente tenga una talla cargada en otra.
+    - **Con un solo registro no hay gráfico:** se muestra el dato y un aviso.
+    - ⚠⚠ **Sin rangos de referencia, sin metas y sin colores de "mejor" o "peor".** Que un
+      valor suba o baje no es bueno ni malo en general, y los valores deseables dependen del
+      paciente y del criterio del profesional. La app muestra los datos y el cambio desde el
+      primero; no los evalúa. Es una decisión de producto, no una omisión: si algún día hay
+      metas, las carga el profesional.
+    - **La tabla no enlaza a cada consulta:** la historia clínica no tiene una dirección por
+      consulta. Anotado en `PENDIENTES.md`.
+    - **Fuera por ahora:** la medicación y los "campos extra" (son texto libre) e imprimir.
+    - ⚠ **Va a nacer casi vacía.** Al 2026-12-16 ningún paciente del consultorio real tiene
+      dos consultas con valores cargados. Sirve en la medida en que se carguen.
+    - Cómo se ve: `DESIGN.md` → *Métricas del paciente*.
 
 ---
 
@@ -1054,6 +1095,20 @@ la hoja de ruta de diciembre (`PENDIENTES.md` → *Hoja de ruta*). ⚠ **Ninguna
   mecanismo quedó disponible para las demás. Ver **notas técnicas 48 y 49**. Con esto la
   sección Estadísticas queda **completa** respecto de lo pedido.
 
+**MÉTRICAS DEL PACIENTE — rama 1 de 2, SIN migración** (2026-12-16).
+- **`feat/metricas-paciente`.** Dos cosas a la vez, y la primera importa más que la segunda:
+  1. **El catálogo de parámetros clínicos** (`src/lib/parametros/`): es la **primera pieza
+     de la generalización**. Ver **nota técnica 50**.
+  2. **La página de Métricas** (`/pacientes/[id]/metricas`), con su botón en la ficha. Ver
+     **regla de negocio 17**.
+- **La validación de la consulta ahora lee sus rangos del catálogo** (`consulta.schema.ts`).
+  El comportamiento es el mismo: se comparó el schema anterior con el nuevo en 552 casos
+  (los doce campos contra vacíos, bordes, decimales, texto y basura) sin ninguna diferencia.
+- Se borró la ruta vacía `pacientes/[id]/evolucion`, que era esta misma idea con otro nombre.
+  ⚠ La tabla y el tipo `evoluciones` son otra cosa y no se tocaron.
+- Lo común de los dos gráficos de la app salió a `components/shared/grafico-comun.tsx`.
+- **Falta la rama 2:** imprimir Métricas, con el mecanismo de la nota técnica 48.
+
 **Pendiente:** ver `PENDIENTES.md` (pulidos finales en tres bloques: Funcional,
 Seguridad, Estético), la **migración de región de Supabase** (⚠ ya hay pacientes reales
 cargados), el bucket **`difusion`** (aún no creado; `documentos` y `estudios`
@@ -1139,6 +1194,7 @@ organización** (no consolidar en un archivo, no crear uno por entidad).
 | `notificacion.ts` | `Notificacion`, `NotificacionTipo`, `NotificacionTipoValor`, `ItemPendiente`, `ITEM_TYPE_SOLICITUD`, **`SolicitudPendientePayload`** + el type-guard **`esPayloadSolicitud`** (lo produce `obtenerSolicitudesPendientes()` y lo consume el badge) |
 | `difusion.ts` | `DifusionPost` (+`Insert`/`Update`), `DifusionEstado`, `DifusionCanal`, `DifusionEnvio` (+`Insert`) |
 | `nota.ts` | `Nota` (+`Insert`/`Update`) |
+| `parametros.ts` | Tipos **genéricos** del catálogo y de las métricas: `ParametroDef`, `OrigenParametro`, `ModuloParametros`, `MetricaCompuestaDef`, `CatalogoParametros`, `RangoCarga`, `Medicion`, `MetricaDef`. ⚠ `clave` y `modulo` son `string` y **no** uniones de literales, a propósito: tienen que aceptar parámetros que todavía no existen en el código. Los literales viven en el catálogo concreto (nota 50) |
 | `estadisticas.ts` | `EstadisticasConsultorio` (⚠ la forma del **`jsonb`** que devuelve la RPC, **no** una fila de tabla), `EstadisticasPorEstado`, `EstadisticasIntervalo`, `Granularidad`, `PeriodoClave`. Se valida en el servidor con `estadisticasConsultorioSchema` (`lib/validations/estadisticas.schema.ts`), que está anotado con el tipo: si uno cambia y el otro no, deja de compilar |
 | `index.ts` | **barrel** — solo `export *`, sin declaraciones propias |
 
@@ -1182,6 +1238,11 @@ todos nacieron de encontrar el mismo criterio duplicado y divergido en varios ar
 | **`ESTADO_STYLES`**, **`ESTADOS`**, **`estadoStyle`** | `src/constants/turno-estados.ts` | Fuente ÚNICA de etiqueta, ícono, `mostrarEnCalendario` y `apagado` de cada estado de turno. La usan el calendario, el selector y las acciones rápidas del modal, y el dashboard. ⚠ `apagado` **se deriva** de `OCUPA_LA_FRANJA`, no se escribe a mano. Ver **regla de negocio 15** |
 | **`resolverPeriodo`**, `describirRango`, `diaLargo` | `src/lib/estadisticas/periodo.ts` | De los parámetros de la URL de `/estadisticas` a los **instantes** que recibe la RPC. Puro, sin I/O: recibe "hoy" como parámetro para poder probarlo. La aritmética de días va con `Date.UTC` (no depende de la zona del runtime) y los límites con `parseFechaHoraAR`. Acá vive `FECHA_MINIMA_PERSONALIZADO`, que va **atada** a `v_piso` de la 049 (nota 47). Ver **regla de negocio 16** |
 | **`ausentismo`**, `conteoAusentismo`, `reatencion`, `resultadosTurnos`, `formatPorcentaje` | `src/lib/estadisticas/metricas.ts` | Cocientes y filas que muestra `/estadisticas`, derivados de los conteos crudos de la RPC. El porcentaje y el texto de la tarjeta de ausentismo salen del **mismo** numerador y denominador. Acá vive `INICIO_REGISTRO_ESTADOS` |
+| **`CATALOGO_PARAMETROS`**, `rangoDeCarga`, `validarCatalogo` | `src/lib/parametros/catalogo.ts` | **Qué se mide**: módulos, parámetros (etiqueta, unidad, decimales, rango de carga, si se grafica, de dónde sale) y métricas compuestas. ⚠ `rangoDeCarga` es la validación con la que se **guardan** consultas: lo lee `consulta.schema.ts`. Ver **nota técnica 50** |
+| **`medicionesDesdeConsultas`**, `columnasConsulta` | `src/lib/parametros/mediciones.ts` | ⚠⚠ **El ÚNICO lugar que sabe que los valores salen de columnas de `consultas`.** Convierte filas en mediciones genéricas y dice qué columnas hay que pedir. El día que haya un campo flexible, se cambia acá y en ningún otro lado |
+| **`armarMetricas`**, `metricasConDatos`, `resolverMetrica`, `agruparPorModulo`, `medicionesDeMetrica`, `resumenSerie` | `src/lib/parametros/metricas.ts` | Qué se grafica y cómo se elige. **Reciben el catálogo por argumento**, no lo importan: mañana se les pasa el de cada profesional |
+| `formatValor`, `formatCambio` | `src/lib/parametros/formato.ts` | Un valor con los decimales de su parámetro, coma decimal y unidad |
+| `LeyendaGrafico` y los estilos comunes | `src/components/shared/grafico-comun.tsx` | Lo que comparten los gráficos de Estadísticas y de Métricas: ticks, tooltip y leyenda en HTML |
 | **`useBloquesEstadisticas`** | `src/hooks/use-bloques-estadisticas.ts` | Qué bloques de `/estadisticas` están ocultos, en `localStorage`. Lo usan el menú "Personalizar", el envoltorio `BloqueVisible` y el aviso de "no hay bloques visibles": los tres leen el mismo almacén, sin Context. Ver **nota técnica 49** |
 | **`sanitizarTextoBusqueda`** | `src/lib/validations/shared.ts` | Criterio ÚNICO para meter el `?q=` de una búsqueda dentro de un `ilike`: `trim` → `slice(maxLen)` → escape de `%`, `_` y `\`. ⚠ **El escapado va DESPUÉS del recorte de longitud**: al revés, el corte puede partir al medio un par `\%` y dejar un backslash colgado. Lo usan los **4** buscadores por nombre/DNI (`/pacientes`, `GET /api/pacientes`, `/pedidos`, `/certificados`). ⚠ El resultado es para el **patrón**, no para la UI: el texto escapado no vuelve a pantalla (los llamadores mantienen el `q` crudo aparte), y no sirve para un `eq`/`in`/`fts` |
 | `BotonCrearConPermiso` | `src/components/shared/boton-crear-con-permiso.tsx` | Botón de acción que se **deshabilita** (en vez de rebotar contra `/sin-acceso`) cuando falta el permiso. Client Component: lee del `PermisosProvider`, así que sirve en páginas Server que **no** consultan `profiles`, sin agregarles una query. Es **solo UX** — la autorización real la hacen la página destino y el endpoint |
@@ -2490,3 +2551,45 @@ todos nacieron de encontrar el mismo criterio duplicado y divergido en varios ar
       queda un solo hijo o ninguno, sin recibir el estado.
     - Claves vigentes: `amauta:view:notas`, `amauta:view:difusion` y
       `amauta:bloques:estadisticas`. Convención: `amauta:<qué>:<sección>`.
+50. **⚠⚠ EL CATÁLOGO DE PARÁMETROS CLÍNICOS: primera pieza de la generalización. Cinco
+    invariantes que no hay que romper.** Hecho el 2026-12-16, junto con Métricas.
+    - **Para qué existe.** La app nació para un diabetólogo y se va a abrir a cualquier
+      profesional de la salud, cada uno con sus módulos de parámetros y, más adelante, con
+      parámetros propios. Hasta esta rama, "qué se mide" estaba repartido entre la tabla, el
+      formulario, la validación, la vista y el PDF. El catálogo es el lugar único.
+    - **Invariante 1 — solo `src/lib/parametros/` nombra parámetros o especialidades.** Ninguna
+      página ni componente nuevo escribe `peso_kg` ni "metabólico": recorren el catálogo.
+      ⚠ El código viejo (formulario, vista y PDF de la consulta) todavía los nombra; se migra
+      con la generalización.
+    - **Invariante 2 — los componentes reciben mediciones**, nunca filas de `consultas`.
+    - **Invariante 3 — UNA función sabe de dónde salen los valores**
+      (`medicionesDesdeConsultas`). Hoy, de columnas fijas. El origen de cada parámetro es una
+      unión con dos casos (`columna` y `calculado`) y un chequeo exhaustivo: al sumar el
+      tercero —valores en un campo flexible— **no compila** hasta atenderlo ahí.
+    - **Invariante 4 — las funciones de métricas reciben el catálogo por ARGUMENTO.** Hoy la
+      página les pasa el único que existe. Con un catálogo por profesional, cambia qué se les
+      pasa, no ellas.
+    - **Invariante 5 — los módulos de `lib/parametros/` son neutros** (sin servidor, sin React,
+      sin íconos): los consumen Server Components, Client Components y un schema de Zod.
+    - ⚠ **El catálogo es SOLO DATOS; no lleva funciones.** Viaja del servidor a componentes de
+      cliente, y una función no se puede pasar así; además, el día que el catálogo de un
+      profesional venga de la base, va a llegar como datos. Por eso el IMC no guarda su
+      fórmula: guarda un nombre (`formula: 'imc'`) y la función vive en `calculos.ts`.
+    - ⚠ **Los rangos del catálogo son la validación con la que se guardan consultas reales.**
+      `consulta.schema.ts` los lee con `rangoDeCarga`. Cambiar un rango cambia qué acepta el
+      formulario. `rangoDeCarga` lee siempre el catálogo **base**, no el de un profesional:
+      las columnas fijas de `consultas` no dependen de quién las use.
+    - **Agregar un parámetro** es una entrada en el catálogo (más su lugar de guardado). Si es
+      graficable y no pertenece a una métrica compuesta, **aparece solo** en el selector: se
+      probó con un parámetro inventado. **Agregar una especialidad** es agregar un módulo.
+    - **Decisiones que quedan para la generalización** (están en `PENDIENTES.md`):
+      - `consultas.campos_extra` ya es un campo flexible, pero de texto libre: no tiene clave
+        estable, unidad ni número garantizado. Hay que decidir si se reemplaza, convive o se
+        migra, para no tener dos lugares de "parámetros propios" con reglas distintas.
+      - Las etiquetas de un mismo parámetro difieren entre vista, formulario, validación y
+        PDF; el catálogo puede pasar a ser la fuente de todas.
+      - La fórmula del IMC está escrita cuatro veces (catálogo, vista, formulario y PDF).
+    - **Del gráfico de Métricas:** el eje horizontal es de **tiempo real**, no una categoría
+      por consulta: dos controles separados por seis meses se ven más lejos que dos separados
+      por una semana. Las líneas son rectas y no suavizadas, porque entre dos consultas no hay
+      datos y una curva los insinuaría.

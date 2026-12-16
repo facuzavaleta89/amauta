@@ -1,7 +1,14 @@
 import * as z from 'zod'
+import { rangoDeCarga } from '@/lib/parametros/catalogo'
+import type { RangoCarga } from '@/types'
 
-/** Helper: campo numérico opcional que acepta string vacío (input HTML) y lo convierte a null */
-function numericOptional(min: number, max: number, label: string) {
+/**
+ * Helper: campo numérico opcional que acepta string vacío (input HTML) y lo convierte a null.
+ *
+ * El rango sale del catálogo de parámetros (`lib/parametros/catalogo.ts`): es la misma
+ * fuente que usa la página de Métricas. La etiqueta del mensaje de error sigue acá.
+ */
+function numericOptional({ min, max }: RangoCarga, label: string) {
   return z
     .union([
       z.coerce
@@ -28,20 +35,20 @@ export const consultaSchema = z
     anamnesis: z.string().max(10000).optional().nullable(),
 
     // Examen físico
-    peso_kg:           numericOptional(1,   400,  'Peso (kg)'),
-    talla_cm:          numericOptional(30,  250,  'Talla (cm)'),
-    ta_sistolica:      numericOptional(50,  300,  'TA Sistólica'),
-    ta_diastolica:     numericOptional(20,  200,  'TA Diastólica'),
-    frecuencia_cardiaca: numericOptional(20, 300, 'FC (lpm)'),
-    temperatura:       numericOptional(30,  45,   'Temperatura (°C)'),
+    peso_kg:           numericOptional(rangoDeCarga('peso_kg'), 'Peso (kg)'),
+    talla_cm:          numericOptional(rangoDeCarga('talla_cm'), 'Talla (cm)'),
+    ta_sistolica:      numericOptional(rangoDeCarga('ta_sistolica'), 'TA Sistólica'),
+    ta_diastolica:     numericOptional(rangoDeCarga('ta_diastolica'), 'TA Diastólica'),
+    frecuencia_cardiaca: numericOptional(rangoDeCarga('frecuencia_cardiaca'), 'FC (lpm)'),
+    temperatura:       numericOptional(rangoDeCarga('temperatura'), 'Temperatura (°C)'),
 
     // Parámetros metabólicos
-    glucemia_ayunas:       numericOptional(10, 1000, 'Glucemia en ayunas'),
-    glucemia_postprandial: numericOptional(10, 1000, 'Glucemia postprandial'),
-    hba1c:                 numericOptional(2,  20,   'HbA1c (%)'),
-    trigliceridos:         numericOptional(10, 3000, 'Triglicéridos'),
-    colesterol_ldl:        numericOptional(10, 1000, 'Colesterol LDL'),
-    colesterol_hdl:        numericOptional(5,  200,  'Colesterol HDL'),
+    glucemia_ayunas:       numericOptional(rangoDeCarga('glucemia_ayunas'), 'Glucemia en ayunas'),
+    glucemia_postprandial: numericOptional(rangoDeCarga('glucemia_postprandial'), 'Glucemia postprandial'),
+    hba1c:                 numericOptional(rangoDeCarga('hba1c'), 'HbA1c (%)'),
+    trigliceridos:         numericOptional(rangoDeCarga('trigliceridos'), 'Triglicéridos'),
+    colesterol_ldl:        numericOptional(rangoDeCarga('colesterol_ldl'), 'Colesterol LDL'),
+    colesterol_hdl:        numericOptional(rangoDeCarga('colesterol_hdl'), 'Colesterol HDL'),
 
     // Diagnóstico y plan
     diagnostico:      z.string().max(10000).optional().nullable(),
