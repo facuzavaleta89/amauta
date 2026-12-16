@@ -1,6 +1,7 @@
 'use client'
 
-import { Printer, SlidersHorizontal } from 'lucide-react'
+import { SlidersHorizontal } from 'lucide-react'
+import { BotonImprimir } from '@/components/shared/boton-imprimir'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -52,10 +53,7 @@ export function EstadisticasAcciones() {
         </DropdownMenuContent>
       </DropdownMenu>
 
-      <Button variant="outline" onClick={() => window.print()}>
-        <Printer aria-hidden />
-        Imprimir
-      </Button>
+      <BotonImprimir />
     </div>
   )
 }

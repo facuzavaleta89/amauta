@@ -11,6 +11,9 @@ import {
 } from 'recharts'
 import {
   COLOR_EJE_GRAFICO,
+  ESTILO_GRAFICO_IMPRESION,
+  GRAFICO_IMPRESION,
+  GraficoSoloImpresion,
   LeyendaGrafico,
   TICK_GRAFICO,
   TOOLTIP_CONTENT_STYLE,
@@ -36,12 +39,6 @@ const MARGEN = { top: 8, right: 8, bottom: 0, left: -16 }
 
 /** Alto del gráfico de pantalla (el ancho lo da `ResponsiveContainer`). */
 const ALTO_PANTALLA = 300
-
-/**
- * Tamaño FIJO del gráfico de impresión, en unidades del `viewBox`. Cercano al ancho útil
- * de una hoja A4 dentro de la card, para que al escalar el texto quede casi a su tamaño.
- */
-const IMPRESION = { ancho: 640, alto: 280 }
 
 /**
  * ⚠ `desde` es una FECHA DE CALENDARIO, no un instante: `new Date('2026-12-01')` es
@@ -132,30 +129,19 @@ export function TurnosChart({ serie, granularidad, totalTurnos, totalConsultas }
         </ResponsiveContainer>
       </div>
 
-      {/* Fuera de la vista en pantalla; en impresión, al flujo. El `w-[640px]` solo le da
-          un ancho definido mientras está fuera de la vista (el dibujo lo fija `IMPRESION`):
-          no hace falta que coincidan, pero conviene que no se separen. */}
-      <div
-        aria-hidden
-        className="pointer-events-none fixed top-0 -left-[10000px] w-[640px] print:static print:w-auto"
-      >
+      {/* Fuera de la vista en pantalla; en impresión, al flujo (ver `GraficoSoloImpresion`). */}
+      <GraficoSoloImpresion>
         <BarChart
-          width={IMPRESION.ancho}
-          height={IMPRESION.alto}
+          width={GRAFICO_IMPRESION.ancho}
+          height={GRAFICO_IMPRESION.alto}
           data={datos}
           margin={MARGEN}
           accessibilityLayer={false}
-          // recharts aplica `style` DESPUÉS de su ancho y alto en píxeles: el contenedor
-          // pasa a ocupar el ancho disponible, con el alto derivado de la proporción.
-          style={{
-            width: '100%',
-            height: 'auto',
-            aspectRatio: `${IMPRESION.ancho} / ${IMPRESION.alto}`,
-          }}
+          style={ESTILO_GRAFICO_IMPRESION}
         >
           {ejesYBarras(false)}
         </BarChart>
-      </div>
+      </GraficoSoloImpresion>
 
       <LeyendaGrafico series={SERIES} />
     </div>

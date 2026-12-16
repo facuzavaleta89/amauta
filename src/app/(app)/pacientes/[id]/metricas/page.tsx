@@ -5,6 +5,7 @@ import Link from 'next/link'
 import type { Metadata } from 'next'
 import { FileText } from 'lucide-react'
 import PageHeader from '@/components/shared/page-header'
+import { BotonImprimir } from '@/components/shared/boton-imprimir'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { MetricaGrafico } from '@/components/pacientes/metricas/metrica-grafico'
@@ -24,6 +25,7 @@ import {
   metricasConDatos,
   resolverMetrica,
 } from '@/lib/parametros/metricas'
+import { formatFechaAR } from '@/lib/utils/format-date'
 
 interface Props {
   params: Promise<{ id: string }>
@@ -93,20 +95,40 @@ export default async function MetricasPage({ params, searchParams }: Props) {
   const metrica = resolverMetrica(conDatos, idPedido)
   const deLaMetrica = metrica ? medicionesDeMetrica(mediciones, metrica) : []
 
+  // Línea solo-impresión. ⚠ El profesional es el TITULAR del consultorio, no quien imprime
+  // (puede ser un asistente). `profiles_select` deja que el asistente lea el perfil de su
+  // médico. Si la lectura falla o el nombre está vacío, sale solo la fecha: no es motivo
+  // para romper la página. El día es el del RENDER, en zona AR (nota 48, trampa 4).
+  const { data: titular } = await supabase
+    .from('profiles')
+    .select('full_name')
+    .eq('id', tenantMedicoId)
+    .maybeSingle<{ full_name: string | null }>()
+  const impreso = `Impreso el ${formatFechaAR(new Date(), 'dd/MM/yyyy')}`
+  const lineaImpresion = [titular?.full_name?.trim(), impreso].filter(Boolean).join(' · ')
+
   return (
-    <div className="max-w-4xl space-y-6">
+    // ⚠ `data-pagina-imprimible`: con este atributo, las reglas de impresión de
+    // `globals.css` liberan el armazón, ocultan sidebar y header, imprimen los fondos y no
+    // parten las cards (salvo la de registros, ver abajo). Nota técnica 48.
+    <div className="max-w-4xl space-y-6" data-pagina-imprimible>
       <PageHeader
         title="Métricas"
         description={`Evolución de ${paciente.nombre_completo}`}
         backHref={`/pacientes/${id}`}
       >
-        <Button asChild variant="outline" className="gap-2">
-          <Link href={`/pacientes/${id}/historia`}>
-            <FileText className="h-4 w-4" />
-            Historia clínica
-          </Link>
-        </Button>
+        <div className="flex items-center gap-2 print:hidden">
+          <Button asChild variant="outline" className="gap-2">
+            <Link href={`/pacientes/${id}/historia`}>
+              <FileText className="h-4 w-4" />
+              Historia clínica
+            </Link>
+          </Button>
+          <BotonImprimir />
+        </div>
       </PageHeader>
+
+      <p className="hidden text-sm text-muted-foreground print:block">{lineaImpresion}</p>
 
       {consultasError ? (
         <Card>
@@ -144,7 +166,10 @@ export default async function MetricasPage({ params, searchParams }: Props) {
             </CardContent>
           </Card>
 
-          <Card>
+          {/* ⚠ `data-imprimir-partible`: la tabla puede ser más larga que una hoja, así que esta
+              card SÍ se parte al imprimir (por filas, con el encabezado repetido). Las demás
+              cards no. Ver el bloque `@media print` de `globals.css`. */}
+          <Card data-imprimir-partible>
             <CardHeader>
               <CardTitle className="text-base font-semibold">Registros</CardTitle>
             </CardHeader>
