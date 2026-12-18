@@ -283,7 +283,10 @@ export function Bandeja({ threads: initialThreads, currentUserId, hayMasInicial,
             const noLeido = esNoLeido(m)
             const esRemitente = m.remitente_id === currentUserId
             const remitenteNombre = m.remitente?.full_name ?? 'Desconocido'
-            const destinatarioNombre = m.destinatario?.full_name ?? 'Todos'
+            // Solo se usa en los individuales (los grupales dicen "todos" abajo). Sin
+            // perfil legible —p. ej. un ex asistente, desde la migración 050— va
+            // "Desconocido", como el remitente; antes decía "Todos", que es falso.
+            const destinatarioNombre = m.destinatario?.full_name ?? 'Desconocido'
             const fechaStr = format(new Date(m.created_at), "d MMM, HH:mm", { locale: es })
 
             return (

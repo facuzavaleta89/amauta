@@ -1402,16 +1402,28 @@ ALTER TABLE public.mensajes_lecturas     ENABLE ROW LEVEL SECURITY;
 -- autocontenido más arriba (tabla sin migración fuente).
 
 -- ── profiles ────────────────────────────────────────────────────────────────
+-- Migración 050 (diciembre de 2026). Dos reglas, y las dos importan:
+--   · LECTURA: solo el propio perfil y los del propio consultorio. Antes había una rama
+--     "si sos médico, ves todo", sin filtro de tenant. Lo que cruza consultorios (búsqueda
+--     de médico, solicitudes, firmante de un documento) va por el cliente ADMIN.
+--   · ESCRITURA: la política deja tocar solo la fila propia, y los PRIVILEGIOS POR COLUMNA
+--     dejan tocar solo los datos personales. `role`, `medico_id` y los permisos los escribe
+--     solo el servidor, con el cliente admin. ⚠ La RLS decide qué filas, no qué columnas.
+--   Ver CLAUDE.md → nota técnica 51.
 CREATE POLICY "profiles_select" ON public.profiles
   FOR SELECT TO authenticated USING (
     auth.uid() = id
-    OR public.get_user_role(auth.uid()) = 'medico'
     OR medico_id = auth.uid()
     OR id = public.get_user_medico_id(auth.uid())
     OR medico_id = public.get_user_medico_id(auth.uid())
   );
+REVOKE UPDATE ON public.profiles FROM authenticated, anon;
+GRANT UPDATE (full_name, titulo, matriculas, dni, firma_url, logo_url, avatar_url)
+  ON public.profiles TO authenticated;
 CREATE POLICY "profiles_update_own" ON public.profiles
-  FOR UPDATE TO authenticated USING (auth.uid() = id);
+  FOR UPDATE TO authenticated
+  USING (auth.uid() = id)
+  WITH CHECK (auth.uid() = id);
 
 -- ── obras_sociales ──────────────────────────────────────────────────────────
 CREATE POLICY "obras_sociales_select_all" ON public.obras_sociales
