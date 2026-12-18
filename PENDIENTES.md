@@ -34,7 +34,9 @@ decidido**: es el punto de partida para cuando se llegue a ese paso.
      "Personalizar" e imprimir.
    - **✅ Métricas del paciente** (2026-12-16): el catálogo de parámetros, la página e
      imprimir. **⬜ Falta:** elegir un período (pedido del 2026-12-16).
-   - **⚠ Antes de seguir:** el hueco de `profiles_select` (Bloque B, severidad ALTA).
+   - **✅ Seguridad de `profiles`** (migración 050, diciembre de 2026): cerrados los dos
+     huecos. **⬜ Quedan tres del mismo tipo**, menos graves (Bloque B).
+   - **⬜ Pedido del 2026-12-18 — el turnero en el celular** (ver más abajo en este bloque).
    - **⬜ Después: Contabilidad**,
      que sigue sin definir.
 3. **⬜ Generalización de la app** a otras profesiones de la salud (nutricionistas,
@@ -231,6 +233,26 @@ electrónica son otro proyecto. Va a necesitar permisos nuevos.
   - los documentos dependen de la profesión (un psicólogo no pide laboratorio ni receta);
   - y los pendientes de salida (región, baja de difusión, verificación del baseline) pesan
     más con cada consultorio nuevo.
+
+### El turnero en el celular — pedido del 2026-12-18, SIN EMPEZAR
+
+Dos problemas, los dos reportados desde el uso real:
+
+- **⬜ Cuesta abrir un turno nuevo tocando la agenda.** Causa encontrada leyendo el código:
+  el calendario solo crea turnos por **selección**, y en pantallas táctiles FullCalendar
+  exige **mantener apretado alrededor de un segundo** para empezar una selección. Un toque
+  corto no hace nada. Además las franjas son de 10 minutos, o sea, renglones muy finos.
+  - *Propuesta:* que un **toque simple** sobre la agenda abra el turno nuevo en ese horario,
+    y sumar un botón **"Nuevo turno"** siempre visible, que no dependa de acertarle a la
+    grilla. Los botones "Turno" y "Bloquear horario" de hoy eligen el **modo**; no crean nada.
+- **⬜ En el celular solo existe la vista de día.** No es un error: la barra del calendario
+  en pantallas angostas no ofrece Semana ni Mes, y un efecto fuerza la vista de día.
+  - *Propuesta:* un selector Día / Semana / Mes también en el celular, con el mismo control
+    segmentado de Estadísticas. En Mes, tocar un día lleva a la vista de ese día.
+  - ⚠ En un celular la semana son siete columnas de unos 40 px: sirve para ver qué está
+    ocupado, no para leer nombres. Si no alcanza, la alternativa es una vista de tres días.
+  - Hoy en el celular tampoco se puede **arrastrar** un turno para moverlo; es a propósito
+    (arrastrar compite con el scroll) y no se pidió cambiarlo.
 
 ### Tanda de diciembre de 2026 — turnero y colores (2026-12-08 al 2026-12-11)
 
@@ -2549,26 +2571,47 @@ Información Pública**). Hallazgos:
   uso legítimo; al superarlo responde una tarjeta neutra que no revela si el código existe.
 
 ### Aislamiento por tenant a nivel base de datos
-- **⬜ ABIERTO (encontrado el 2026-12-16) — SEVERIDAD ALTA. Cualquier médico puede leer el
-  perfil de TODOS los usuarios, de cualquier consultorio.**
-  - **Dónde:** la política `profiles_select`. Una de sus ramas es
-    `get_user_role(auth.uid()) = 'medico'`, **sin filtro de consultorio**. Verificado leyendo
-    la política en la base el 2026-12-16; **no se probó con una sesión real**.
-  - **Qué expone:** todo `profiles`: nombre, DNI, matrículas, título, la **firma digitalizada**
-    y el sello (que se guardan ahí mismo, como imagen), y los permisos de cada asistente.
-  - **Por qué es grave hoy y no solo a futuro:** el registro como médico está abierto (ver
-    *Autenticación, sesiones y registro*). Alguien que se registre puede leer, con una llamada
-    directa a la API, la firma y la matrícula del médico real. Con eso se puede armar un
-    documento que parezca suyo.
-  - **Por qué probablemente existe esa rama:** para que el médico vea a quien le pide
-    vincularse como asistente, que todavía no pertenece a su consultorio. Antes de cerrarla
-    hay que relevar **todos** los lugares que leen perfiles ajenos (solicitudes de vinculación,
-    mensajería, notificaciones, autoría de consultas) y decidir cómo sigue funcionando cada uno.
-  - **Arreglo esperado:** una migración que reemplace esa rama por el consultorio propio, y
-    que el caso de la solicitud pendiente se resuelva de otra forma (por ejemplo, con los datos
-    que ya guarda la solicitud, o desde el servidor). Es de la misma familia que lo que
-    cerraron las migraciones 029 y 046.
-  - **Va antes de seguir con la hoja de ruta**, y sin falta antes de abrir el producto.
+- **✅ RESUELTO (migración 050, diciembre de 2026) — dos huecos en `profiles`, severidad ALTA.**
+  Encontrados el 2026-12-16; verificados como cerrados en la base el 2026-12-18.
+  - **Lectura:** la política `profiles_select` tenía la rama `get_user_role(auth.uid()) =
+    'medico'` **sin filtro de consultorio**: cualquier médico leía el perfil de todos los
+    usuarios (nombre, DNI, matrículas, firma digitalizada, sello y permisos).
+  - **Escritura (el grave):** `profiles_update_own` dejaba actualizar la fila propia sin
+    limitar columnas, y `authenticated` tenía UPDATE sobre todas. Un usuario podía cambiarse
+    `role`, `medico_id` y sus permisos, y así entrar como asistente con todo habilitado al
+    consultorio que quisiera.
+  - **Por qué eran graves hoy:** el registro como médico está abierto (ver *Autenticación,
+    sesiones y registro*), así que cualquiera podía hacerlo.
+  - **Arreglo:** lectura acotada al propio consultorio, y UPDATE propio acotado a siete
+    columnas de datos personales. Detalle y regla que queda: `CLAUDE.md` → nota técnica 51.
+  - **Señales de uso indebido (revisadas el 2026-12-16): ninguna.** Los 6 asistentes
+    vinculados tenían solicitud aprobada y no había usuarios nuevos en 30 días. ⚠ No descarta
+    un uso pasado que se haya deshecho. La valoración legal de eso, si hiciera falta, es de un
+    abogado.
+- **⬜ ABIERTO (relevado el 2026-12-16) — tres casos más del mismo tipo: la app respeta la
+  regla, la base no la obliga.** Los tres requieren ser un usuario **del mismo consultorio**
+  con el permiso correspondiente; por eso son menos graves que los de `profiles`. Vistos al
+  leer las políticas; **no se probaron con una sesión real**.
+  - **⚠⚠ Una consulta FINALIZADA se puede editar por fuera de la app.** `consultas_update` no
+    exige `estado = 'borrador'`. La inmutabilidad de la historia clínica (regla de negocio 1,
+    Ley 26.529) hoy la sostiene solo el endpoint. La migración 038 cerró el **borrado** de
+    finalizadas en la base, pero no la **edición**. Es el primero a cerrar.
+  - **⚠ Quien recibe un mensaje interno puede cambiarle cualquier columna**, no solo marcarlo
+    como leído: asunto, contenido o remitente. Mismo remedio que la 050: UPDATE solo sobre las
+    columnas de lectura.
+  - **⚠ Un pedido o certificado ya emitido se puede alterar**, y uno **anulado** se puede
+    volver a "emitido" (anular es irreversible y solo del médico, regla 5). El PDF guardado no
+    cambia, pero sí lo que muestra la verificación pública.
+  - **Antes de cerrarlos:** relevar qué escribe la app en cada tabla con el cliente de sesión,
+    igual que se hizo para `profiles`, para no romper ningún flujo.
+- **⬜ ENDURECIMIENTO GENERAL (anotado el 2026-12-16) — privilegios por defecto del esquema.**
+  `anon` y `authenticated` reciben **todos** los privilegios sobre cada tabla nueva, incluido
+  TRUNCATE, que no pasa por RLS. Hoy no es alcanzable (la API no lo expone), pero conviene
+  revocarlo en todas las tablas y en los privilegios por defecto, y quitarle a `anon` toda
+  escritura.
+- **⬜ MENOR — varias políticas de UPDATE no tienen `WITH CHECK` explícito.** No es un hueco
+  (sin él se reusa el `USING`), pero escribirlo las hace legibles. Y `avatar_url` quedó en el
+  GRANT de `profiles` aunque la app no la escribe.
 - **✅ RESUELTO para `estudios` (migración 026, 2026-07-22) — políticas de Storage por tenant.**
   El bucket `estudios` se creó **por migración** (privado, 10 MB, MIME pdf/jpeg/png/webp) con
   4 políticas RLS sobre `storage.objects` que **no** usan `auth.role() = 'authenticated'` a

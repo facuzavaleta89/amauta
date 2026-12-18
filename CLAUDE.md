@@ -44,8 +44,8 @@ ver `PENDIENTES.md`).
 >
 > **Hoja de ruta vigente (diciembre de 2026):** 1) estética y funciones chicas —✅ hecho—,
 > 2) secciones nuevas —✅ Estadísticas; ✅ Métricas del paciente (falta sumarle períodos);
-> ⚠ antes de seguir, el hueco de `profiles_select` (`PENDIENTES.md` → Bloque B); después
-> Contabilidad—, 3) generalización a otras profesiones de la salud. El detalle está en
+> ✅ cerrados los dos huecos de `profiles` (migración 050); quedan tres del mismo tipo, menos
+> graves, en `PENDIENTES.md` → Bloque B; después Contabilidad—, 3) generalización a otras profesiones de la salud. El detalle está en
 > `PENDIENTES.md` → *Hoja de ruta*.
 
 ---
@@ -1121,6 +1121,26 @@ la hoja de ruta de diciembre (`PENDIENTES.md` → *Hoja de ruta*). ⚠ **Ninguna
   cualquier médico lea el perfil de **todos** los usuarios, de cualquier consultorio. Está en
   `PENDIENTES.md` → Bloque B, como severidad ALTA.
 
+**SEGURIDAD — `profiles`, CON migración 050** (2026-12-16 al 2026-12-18).
+- **`fix/seguridad-perfiles`.** Cerró **dos huecos** de aislamiento en `profiles`, los dos
+  explotables por cualquiera porque el registro como médico está abierto:
+  - **Lectura:** cualquier médico leía el perfil de **todos** los usuarios, de cualquier
+    consultorio (DNI, matrículas, firma, sello, permisos).
+  - **Escritura (el grave):** cada usuario podía modificar **cualquier columna** de su propio
+    perfil, incluidos `role`, `medico_id` y sus permisos. Con una llamada directa a la base,
+    alguien podía anotarse como asistente de otro consultorio con todos los permisos y leer
+    sus historias clínicas.
+- **Migración 050** (verificada en la base el 2026-12-18): la política de lectura quedó
+  acotada al propio consultorio, y el UPDATE del propio perfil, a siete columnas de datos
+  personales. **No cambió código de la app**, salvo un texto de reemplazo en la bandeja de
+  mensajes. Ver **nota técnica 51**.
+- **Señales de uso indebido, revisadas el 2026-12-16: ninguna.** Los 6 asistentes vinculados
+  tenían una solicitud aprobada que los respalda, y no se había creado ningún usuario en los
+  30 días previos (25 en total). ⚠ Eso no descarta un uso pasado que se haya deshecho: no deja
+  rastro.
+- Quedaron anotados **tres casos más del mismo tipo** (consultas finalizadas, mensajes y
+  documentos emitidos editables por fuera de la app): `PENDIENTES.md` → Bloque B.
+
 **Pendiente:** ver `PENDIENTES.md` (pulidos finales en tres bloques: Funcional,
 Seguridad, Estético), la **migración de región de Supabase** (⚠ ya hay pacientes reales
 cargados), el bucket **`difusion`** (aún no creado; `documentos` y `estudios`
@@ -1286,16 +1306,17 @@ todos nacieron de encontrar el mismo criterio duplicado y divergido en varios ar
    el mismo error estaba copiado en `schema.sql`. Los dos se corrigieron.
    **Hoy el punto de partida es `supabase/migrations/000_baseline.sql`** — ver la sección
    *Documentación del proyecto*.
-7. **Migraciones nuevas: numerar desde 050.** El historial archivado llega hasta la `047`, y la
+7. **Migraciones nuevas: numerar desde 051.** El historial archivado llega hasta la `047`, y la
    **`048`** (drop de `turnos.color`, aplicada el 2026-08-25) vive suelta en
    `supabase/migrations/`, al lado del baseline. Su
    numeración **no se reinicia ni se renumera**. Una migración nueva va en
    `supabase/migrations/` (al lado del baseline, **no** dentro de `_historico/`) y sigue la
-   cuenta: `050`, `051`… El orden efectivo para un entorno nuevo es `000_baseline.sql` y
+   cuenta: `051`, `052`… El orden efectivo para un entorno nuevo es `000_baseline.sql` y
    después las que se hayan agregado — ⚠ **la 048 NO**: su efecto ya está incorporado al
    baseline, que refleja el estado de producción.
    **La `049` SÍ** (función `estadisticas_consultorio`, aplicada el 2026-12-14): es posterior
-   al baseline y el baseline no la incluye. Un entorno nuevo es baseline + 049.
+   al baseline y el baseline no la incluye. **La `050` también** (RLS y privilegios de
+   `profiles`, aplicada en diciembre de 2026). Un entorno nuevo es baseline + 049 + 050.
 8. **Migración 025 (seguridad):** `verificar_documento` ya **no expone** DNI completo ni
    contenido clínico (devuelve DNI enmascarado, fija `search_path`, y solo `service_role`
    puede ejecutarla); se dropearon dos RLS huérfanas en `consultas` que salteaban los
@@ -2624,3 +2645,36 @@ todos nacieron de encontrar el mismo criterio duplicado y divergido en varios ar
       por consulta: dos controles separados por seis meses se ven más lejos que dos separados
       por una semana. Las líneas son rectas y no suavizadas, porque entre dos consultas no hay
       datos y una curva los insinuaría.
+51. **⚠⚠ LA RLS DECIDE QUÉ FILAS, NO QUÉ COLUMNAS. "Solo el propio perfil" no alcanza si el
+    perfil guarda el rol, el consultorio y los permisos.** Aprendido con los dos huecos de
+    `profiles` que cerró la migración 050 (diciembre de 2026).
+    - **El hueco de escritura.** La política era "cada uno actualiza su propia fila", y el rol
+      `authenticated` tenía UPDATE sobre **todas** las columnas. La app solo dejaba cambiar
+      nombre, matrícula o firma, pero la base aceptaba que un usuario se cambiara `role`,
+      `medico_id` o `ver_historia_clinica` con una llamada directa. ⚠ **Lo que la app no
+      ofrece no es una protección:** la base es alcanzable sin pasar por la app.
+    - **El arreglo son privilegios por columna:** se revoca el UPDATE de tabla y se concede
+      solo sobre `full_name`, `titulo`, `matriculas`, `dni`, `firma_url`, `logo_url` y
+      `avatar_url`. `role`, `medico_id` y los permisos los escribe **solo el servidor, con el
+      cliente admin** (aprobar una solicitud, desvincular, cambiar permisos).
+      ⚠ **Para sumar un dato que el usuario pueda editar de su perfil hay que agregarlo a ese
+      GRANT** en una migración. Sin eso, guardar falla con "permission denied".
+    - **El hueco de lectura.** Una rama de la política decía "si sos médico, ves todo", sin
+      filtro de consultorio. Probablemente nació para que el médico viera a quien le pide
+      vincularse; pero **todo lo que cruza consultorios ya iba por el cliente admin**
+      (búsqueda de médico, solicitudes, datos del firmante de un documento). La rama no la
+      usaba nadie.
+    - **Regla que queda:** con el cliente de **sesión** solo se lee y se escribe dentro del
+      propio consultorio. Lo que cruza consultorios va por el servidor con el cliente admin,
+      con su chequeo de autorización explícito.
+    - **Efecto colateral aceptado:** un médico ya no lee el perfil de un asistente
+      desvinculado. En sus mensajes viejos el nombre sale como "Desconocido".
+    - **Cómo se probó, sin explotarlo:** un guion para el SQL Editor que simula a un médico, a
+      un asistente y a un visitante sin sesión (cambia de rol y fija los datos del token
+      dentro de un bloque que **siempre se revierte**) e intenta lo que antes se podía. Está
+      en el `RESPUESTA.md` de la rama y sirve de molde para probar cualquier otra política.
+    - ⚠ **Trampa al leer privilegios:** las vistas de `information_schema` devuelven vacío si
+      quien consulta no es miembro del rol consultado. Los privilegios reales se leen del
+      catálogo (`aclexplode` sobre `pg_class.relacl` y `pg_attribute.attacl`).
+    - ⚠ **Hay más tablas con el mismo patrón** (una política de UPDATE que no limita columnas
+      ni estados): están relevadas en `PENDIENTES.md` → Bloque B.
