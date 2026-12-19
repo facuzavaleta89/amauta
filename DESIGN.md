@@ -392,6 +392,46 @@ los valores OKLCH (2026-12-10), no medidos con el instrumento del 2026-08-25.
 
 ---
 
+## El turnero en el celular
+
+Vale por debajo de los 768 px de ancho. Desde ahí para arriba el turnero es el de siempre,
+con un único agregado: el botón creador.
+
+- **Para qué sirve cada vista en un teléfono.** *Día* es para trabajar: ver, crear y marcar
+  turnos. *Semana* y *Mes* son para ver qué está ocupado y saltar a un día. Por eso en esas
+  dos no se intenta mostrar nombres.
+- **Barra de acciones en dos renglones, nunca más.** Arriba, el botón creador y el selector
+  Día / Semana / Mes. Abajo, los dos modos, las categorías y actualizar. Para que entre a
+  360 px: "Bloquear horario" se acorta a "Bloquear", y Categorías queda solo con su ícono
+  (con nombre accesible) y el contador de filtros como insignia en la esquina.
+- **Zona de toque de 40 px.** Todos los controles de esa barra y los de navegación del
+  calendario (anterior, siguiente, Hoy) miden al menos 40 px de alto en el celular. En
+  escritorio siguen en 32.
+- **Botón creador.** Primero en la barra, en todos los tamaños. Dice "Nuevo turno" o "Nuevo
+  bloqueo" y toma el color del modo activo: el de éxito para turno, el destructivo para
+  bloqueo. En escritorio lo separa de los modos una raya vertical fina.
+  ⚠ En modo turno, el creador y el botón de modo activo quedan del mismo verde, uno al
+  lado del otro. Se señaló al revisarlo el 2026-12-18 y no se pidió cambiarlo; si molesta,
+  la palanca es pasar el modo activo a un tono neutro.
+- **Títulos cortos.** Día: "vie, 18 dic". Semana: "14 – 20 dic". Mes: "diciembre de 2026".
+  Día y semana van sin año para que entren en un renglón junto a la navegación; si aun así
+  no entraran, se truncan con puntos suspensivos en vez de partir la barra.
+- **Semana.** Encabezado en dos líneas: el día abreviado arriba y el número abajo. Las
+  horas del margen van sin minutos ("07"). Cada turno muestra **solo la hora de inicio**,
+  con su color de categoría; uno apagado se ve neutro y con la hora tachada.
+- **Mes.** Un renglón por día: si hay un turno, su hora; si hay dos o más, "+N", que abre
+  la lista del día. Es lo que entra sin scroll en una pantalla de unos 640 px de alto.
+  ⚠ Para que entraran dos renglones habría que ocultar en el celular la descripción del
+  encabezado de página, que ahí ocupa dos líneas. No se hizo: es un componente compartido.
+- **El contenido del turno se adapta al ancho del turno, no al de la pantalla** (container
+  queries). Consecuencia buscada en escritorio: un turno que por solapamientos queda en
+  una columna de menos de 56 px también muestra solo la hora, en vez de dos o tres letras.
+- **Letra de 10 px** en esos turnos angostos y en el "+N" del mes del celular. Es la más
+  chica de la app y está limitada a esos dos lugares.
+- **En el celular los turnos no se arrastran.** Arrastrar compite con el scroll.
+
+---
+
 ## Estadísticas
 
 Sección de **solo lectura**, desde el **2026-12-14**. Página de tipo índice. Qué cuenta cada
@@ -409,6 +449,9 @@ selector → cuatro tarjetas → gráfico → dos bloques lado a lado, "Qué pas
   va en primario sólido y las demás en texto secundario. Son botones con `aria-pressed`, dentro
   de un grupo con nombre. ⚠ **Solo se dibujan las opciones válidas** para el período elegido:
   una opción que no aplica no se muestra deshabilitada, directamente no está.
+  Desde el 2026-12-18 existe como componente compartido, `ControlSegmentado`, con un tamaño
+  táctil de 40 px de alto; lo usa el turnero en el celular. Este selector de Estadísticas
+  todavía está dibujado a mano y puede adoptarlo sin cambiar de aspecto.
 - **Rango personalizado:** dos campos de fecha y un botón "Aplicar". Los campos **no** aplican
   solos al cambiar: ver `CLAUDE.md` → nota técnica 47.
 - **Tarjetas:** la misma grilla y el mismo molde que las del dashboard. Número grande, una línea
