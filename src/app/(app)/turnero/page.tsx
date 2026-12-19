@@ -17,17 +17,22 @@ export default async function TurnosPage() {
     //
     // ⚠ El `h-full` es un PORCENTAJE y solo funciona porque el wrapper del shell tiene
     // alto DEFINIDO. Todo el dimensionado del calendario cuelga de eso: la card, el
-    // `h-[calc(100%-3rem)]` de `.calendar-container` y el `height="100%"` de
-    // FullCalendar son porcentajes encadenados, y contra un contenedor de alto `auto`
-    // caen a `auto` — el calendario se dibuja con alto 0 y la página se ve VACÍA.
+    // `h-full` de la columna de `CalendarView` (barra de acciones + `.calendar-container`
+    // con `flex-1 min-h-0`) y el `height="100%"` de FullCalendar son alturas encadenadas,
+    // y contra un contenedor de alto `auto` caen a `auto` — el calendario se dibuja con
+    // alto 0 y la página se ve VACÍA. El tramo flex no cambia eso: un ítem flex de una
+    // columna de alto definido también tiene alto definido.
     // Ver el comentario del <main> en `layout-shell.tsx` antes de tocar cualquier punta.
+    //
+    // La card va con `p-3` en el celular (8 px más de ancho para la barra de acciones a
+    // 360 px) y `p-4` desde `md`, como siempre.
     <div className="h-full flex flex-col gap-6">
       <PageHeader
         title="Agenda"
         description="Gestioná tus turnos, bloqueos de horarios y reprogramaciones."
       />
 
-      <div className="flex-1 bg-card rounded-xl border shadow-sm p-4 h-full relative overflow-hidden">
+      <div className="flex-1 bg-card rounded-xl border shadow-sm p-3 md:p-4 h-full relative overflow-hidden">
         <CalendarView />
       </div>
     </div>

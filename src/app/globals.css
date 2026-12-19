@@ -571,8 +571,10 @@
      Semana/día: va en la línea del horario, alineado a la derecha. Al angostarse
      el evento se encoge PRIMERO el estado (factor 100 contra 1 del horario) y
      nunca por debajo del ícono; la palabra se trunca y, por debajo de 9rem de
-     ancho, se oculta. El nombre del paciente sigue en su propia línea. */
-  .con-estado { container-type: inline-size; }
+     ancho, se oculta. El nombre del paciente sigue en su propia línea.
+     Toda card de semana/día es contenedor (no solo las que llevan estado): la usa
+     también la regla de "columna angosta" de más abajo. */
+  .fc-event-custom { container-type: inline-size; }
   .fc-event-head {
     display: flex;
     align-items: center;
@@ -610,6 +612,135 @@
   }
   @container (max-width: 9rem) {
     .fc-event-estado-label { display: none; }
+  }
+
+  /* ── Columna angosta: solo la hora de inicio ──────────────────
+     Semana en el celular (≈30 px de card por columna) y, en escritorio, un
+     evento muy partido por solapamientos. Por debajo de 3.5rem de ancho se ve
+     solo la hora de inicio; quedan el tinte y la barra de la categoría, y el
+     estado apagado (card neutra; el tachado pasa a la hora, ver más abajo, fuera
+     de capa). Container query y no media query: decide el ancho del EVENTO, no
+     el de la pantalla. El contenedor es `.fc-event-custom` y el relleno que se
+     achica es el de `.fc-event-body`, que está adentro. */
+  @container (max-width: 3.5rem) {
+    .fc-event-body { padding: 2px 1px 2px 2px; }
+    .fc-event-title-label,
+    .fc-event-estado,
+    .fc-hora-fin { display: none; }
+    .fc-event-time-label {
+      font-size: 0.625rem;
+      letter-spacing: -0.02em;
+      opacity: 1;
+      overflow: hidden;
+    }
+  }
+
+  /* ── Mes con celdas angostas: la pill muestra solo la hora ─────
+     El contenedor es un envoltorio (`.fc-daygrid-contenedor`, en `calendar-view`):
+     una container query no puede tocar el relleno del propio contenedor, y acá
+     hay que achicar el de la pill. Las celdas del mes en escritorio y la lista
+     del "+N más" son mucho más anchas que 4.5rem: no cambian. */
+  .fc-daygrid-contenedor {
+    container-type: inline-size;
+    width: 100%;
+  }
+  @container (max-width: 4.5rem) {
+    .fc-daygrid-event-custom {
+      justify-content: center;
+      gap: 0;
+      padding: 1px 2px;
+      min-height: 0.875rem;
+      font-size: 0.625rem;
+    }
+    .fc-daygrid-dot-custom,
+    .fc-daygrid-title-custom,
+    .fc-daygrid-estado { display: none; }
+    .fc-daygrid-time-custom {
+      opacity: 1;
+      letter-spacing: -0.02em;
+    }
+  }
+
+  /* Encabezado de la semana en el celular: día abreviado arriba, número abajo
+     (lo arma `dayHeaderContent` solo en esa vista). */
+  .fc-encabezado-dos-lineas {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    font-size: 0.6875rem;
+    line-height: 1.15;
+  }
+  .fc-encabezado-numero {
+    font-size: 0.875rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ── Celular (< 768 px, el mismo corte que `useIsMobile`) ──────
+     ⚠ Las propiedades que FullCalendar también declara van con !important (su CSS
+     no tiene capa, nota técnica 43). Las que no declara —min-height del botón,
+     font-size del número del día— no lo necesitan. */
+  @media (width < 48rem) {
+    /* ‹ › Hoy: zona de toque de 40 px. */
+    .fc .fc-button {
+      min-height: 2.5rem;
+      min-width: 2.5rem;
+    }
+
+    /* Barra del calendario: el título entra en un renglón junto a ‹ › y Hoy a
+       360 px (los formatos cortos los pone `views` en `calendar-view`); si aun así
+       no entrara, se trunca en vez de partir la barra en dos. */
+    .fc .fc-toolbar.fc-header-toolbar {
+      margin-bottom: 0.5rem !important;
+      gap: 0.5rem;
+    }
+    .fc .fc-toolbar-chunk { min-width: 0; }
+    .fc .fc-toolbar-title {
+      font-size: 1rem !important;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Semana: menos relleno en el encabezado y separador de 1 px entre turnos
+       (con 2 px por lado se comía un sexto del ancho de la columna). */
+    .fc .fc-timeGridWeek-view .fc-col-header-cell-cushion {
+      padding: 4px 0 !important;
+    }
+    .fc .fc-timeGridWeek-view .fc-v-event {
+      border-width: 1px !important;
+    }
+
+    /* Mes: un renglón de número + un renglón de evento por día, sin scroll a
+       640 px de alto (cuenta en RESPUESTA.md de la rama feat/turnero-movil). */
+    .fc .fc-dayGridMonth-view .fc-col-header-cell-cushion {
+      padding: 4px 2px !important;
+      font-size: 0.75rem;
+    }
+    .fc .fc-dayGridMonth-view .fc-daygrid-day-number {
+      padding: 1px 4px !important;
+      font-size: 0.75rem;
+      line-height: 1rem;
+    }
+    .fc .fc-dayGridMonth-view .fc-daygrid-day.fc-day-today .fc-daygrid-day-number {
+      min-width: 1.125rem;
+      height: 1rem;
+      margin: 1px;
+      padding: 0 0.25rem !important;
+    }
+    .fc .fc-dayGridMonth-view .fc-daygrid-body-unbalanced .fc-daygrid-day-events {
+      min-height: 0.875rem !important;
+    }
+    .fc .fc-dayGridMonth-view .fc-daygrid-day-events .fc-daygrid-event {
+      min-height: 0.875rem !important;
+      margin: 0 1px !important;
+    }
+    .fc .fc-dayGridMonth-view .fc-daygrid-day-bottom {
+      margin: 0 1px !important;
+    }
+    .fc .fc-dayGridMonth-view .fc-daygrid-more-link {
+      font-size: 0.625rem;
+      padding: 1px 2px !important;
+    }
   }
 
   /* Mes: solo el ícono, al final de la pill; el título se trunca antes que él. */
@@ -762,6 +893,15 @@
 }
 .fc-event-custom.estado-apagado .fc-event-title-label,
 .fc-daygrid-event-custom.estado-apagado .fc-daygrid-title-custom { text-decoration: line-through; }
+
+/* Columna o celda angosta: el nombre no se ve, así que el tachado pasa a la hora.
+   Los umbrales son los de las container queries de la sección FULLCALENDAR. */
+@container (max-width: 3.5rem) {
+  .fc-event-custom.estado-apagado .fc-hora-inicio { text-decoration: line-through; }
+}
+@container (max-width: 4.5rem) {
+  .fc-daygrid-event-custom.estado-apagado .fc-daygrid-time-custom { text-decoration: line-through; }
+}
 
 /* ── Impresión de las páginas que lo piden ─────────────────────────────────────
    El armazón del área autenticada vive en alto fijo con overflow (`h-dvh` y
