@@ -144,7 +144,7 @@ export function LayoutShell({
               ⚠ POR QUÉ EL SCROLL ESTÁ ACÁ Y NO EN <main>, que es lo intuitivo:
               son los dos únicos requisitos que compiten.
                 · Las páginas de pantalla completa (turnero, historia clínica) se
-                  dimensionan con PORCENTAJES —`h-full`, `h-[calc(100%-3rem)]`, el
+                  dimensionan con PORCENTAJES —`h-full`, el `flex-1 min-h-0` del calendario, el
                   `height="100%"` de FullCalendar— y un porcentaje contra un contenedor
                   de alto `auto` cae a `auto`. O sea: necesitan un alto DEFINIDO, y un
                   `min-height` NO lo es (ese fue el bug: el calendario quedaba en 0).

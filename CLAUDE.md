@@ -44,8 +44,9 @@ ver `PENDIENTES.md`).
 >
 > **Hoja de ruta vigente (diciembre de 2026):** 1) estética y funciones chicas —✅ hecho—,
 > 2) secciones nuevas —✅ Estadísticas; ✅ Métricas del paciente (falta sumarle períodos);
-> ✅ cerrados los dos huecos de `profiles` (migración 050); quedan tres del mismo tipo, menos
-> graves, en `PENDIENTES.md` → Bloque B; después Contabilidad—, 3) generalización a otras profesiones de la salud. El detalle está en
+> ✅ cerrados los dos huecos de `profiles` (migración 050); ✅ el turnero en el celular;
+> quedan tres huecos del tipo de `profiles`, menos graves, en `PENDIENTES.md` → Bloque B;
+> después Contabilidad—, 3) generalización a otras profesiones de la salud. El detalle está en
 > `PENDIENTES.md` → *Hoja de ruta*.
 
 ---
@@ -92,7 +93,7 @@ Node LTS 20+. Tailwind v4 se configura en `src/app/globals.css` con `@theme`
   /components
     /ui              → shadcn/ui (button, card, dialog, form, table, tabs…)
     /layout          → layout-shell, sidebar, header, breadcrumb, notificaciones
-    /shared          → reutilizables (qr-verificacion, page-header, grafico-comun…)
+    /shared          → reutilizables (qr-verificacion, page-header, grafico-comun, control-segmentado…)
     /pacientes /turnero /pedidos /certificados /difusion /perfil
     /mensajes /notas /notificaciones /dashboard /recetas /estadisticas
     /pacientes/metricas → selector, resumen, gráfico y tabla de Métricas
@@ -1141,6 +1142,25 @@ la hoja de ruta de diciembre (`PENDIENTES.md` → *Hoja de ruta*). ⚠ **Ninguna
 - Quedaron anotados **tres casos más del mismo tipo** (consultas finalizadas, mensajes y
   documentos emitidos editables por fuera de la app): `PENDIENTES.md` → Bloque B.
 
+**EL TURNERO EN EL CELULAR — SIN migración** (2026-12-18). Pedido desde el uso real.
+- **`feat/turnero-movil`.** Tres cambios, todos en `calendar-view.tsx` y en la sección de
+  FullCalendar de `globals.css`:
+  - **Un toque crea.** En pantallas táctiles, tocar un horario abre el turno nuevo en la
+    **media hora** que contiene el punto tocado, con 30 minutos de duración. En la vista de
+    mes, el toque **lleva a ese día** en vez de crear. Con mouse no cambió nada.
+  - **Botón creador**, primero en la barra y en todos los tamaños: "Nuevo turno" o "Nuevo
+    bloqueo" según el modo activo. Es además la única forma de crear con teclado.
+  - **Día / Semana / Mes en el celular**, con un control segmentado propio. La barra de
+    FullCalendar en escritorio quedó igual.
+- **De paso se arregló un corte:** el calendario medía "todo menos tres rem", dando por
+  hecho una barra de acciones de un renglón. Con dos renglones se pasaba del alto de la
+  card y se cortaba abajo. Ahora toma el alto que deja la barra, sea cual sea.
+- **Pieza nueva compartida:** `ControlSegmentado` (`components/shared/`).
+- **Por qué media hora y 30 minutos:** en el consultorio real los 108 turnos médicos
+  empezaban en punto o y media, y 82 duraban 30 minutos (conteos del 2026-12-18).
+- Reglas y trampas del toque: **nota técnica 52**. Lo visual: `DESIGN.md` → *El turnero en
+  el celular*.
+
 **Pendiente:** ver `PENDIENTES.md` (pulidos finales en tres bloques: Funcional,
 Seguridad, Estético), la **migración de región de Supabase** (⚠ ya hay pacientes reales
 cargados), el bucket **`difusion`** (aún no creado; `documentos` y `estudios`
@@ -1275,6 +1295,7 @@ todos nacieron de encontrar el mismo criterio duplicado y divergido en varios ar
 | **`armarMetricas`**, `metricasConDatos`, `resolverMetrica`, `agruparPorModulo`, `medicionesDeMetrica`, `resumenSerie` | `src/lib/parametros/metricas.ts` | Qué se grafica y cómo se elige. **Reciben el catálogo por argumento**, no lo importan: mañana se les pasa el de cada profesional |
 | `formatValor`, `formatCambio` | `src/lib/parametros/formato.ts` | Un valor con los decimales de su parámetro, coma decimal y unidad |
 | `LeyendaGrafico`, `GraficoSoloImpresion` y los estilos comunes | `src/components/shared/grafico-comun.tsx` | Lo que comparten los gráficos de Estadísticas y de Métricas: ticks, tooltip, leyenda en HTML, y el envoltorio, tamaño y escalado del gráfico que solo se imprime (nota 48) |
+| `ControlSegmentado` | `src/components/shared/control-segmentado.tsx` | Dos o tres opciones cortas y excluyentes (Día / Semana / Mes). Sin estado propio: el valor lo decide quien lo usa. Dos tamaños: el normal y el táctil, de 40 px de alto. Lo usa el turnero en el celular; ⚠ Estadísticas todavía dibuja el suyo a mano y puede adoptarlo. |
 | `BotonImprimir` | `src/components/shared/boton-imprimir.tsx` | El botón "Imprimir" de las páginas imprimibles. Solo llama a la impresión del navegador; qué sale en el papel lo decide cada página |
 | **`useBloquesEstadisticas`** | `src/hooks/use-bloques-estadisticas.ts` | Qué bloques de `/estadisticas` están ocultos, en `localStorage`. Lo usan el menú "Personalizar", el envoltorio `BloqueVisible` y el aviso de "no hay bloques visibles": los tres leen el mismo almacén, sin Context. Ver **nota técnica 49** |
 | **`sanitizarTextoBusqueda`** | `src/lib/validations/shared.ts` | Criterio ÚNICO para meter el `?q=` de una búsqueda dentro de un `ilike`: `trim` → `slice(maxLen)` → escape de `%`, `_` y `\`. ⚠ **El escapado va DESPUÉS del recorte de longitud**: al revés, el corte puede partir al medio un par `\%` y dejar un backslash colgado. Lo usan los **4** buscadores por nombre/DNI (`/pacientes`, `GET /api/pacientes`, `/pedidos`, `/certificados`). ⚠ El resultado es para el **patrón**, no para la UI: el texto escapado no vuelve a pantalla (los llamadores mantienen el `q` crudo aparte), y no sirve para un `eq`/`in`/`fts` |
@@ -2678,3 +2699,38 @@ todos nacieron de encontrar el mismo criterio duplicado y divergido en varios ar
       catálogo (`aclexplode` sobre `pg_class.relacl` y `pg_attribute.attacl`).
     - ⚠ **Hay más tablas con el mismo patrón** (una política de UPDATE que no limita columnas
       ni estados): están relevadas en `PENDIENTES.md` → Bloque B.
+52. **⚠ EN UNA PANTALLA TÁCTIL, FULLCALENDAR NO SELECCIONA CON UN TOQUE: hay que mantener
+    apretado un segundo.** Es lo que hacía que desde el celular costara abrir un turno nuevo
+    (diciembre de 2026). Versión revisada: `@fullcalendar/interaction` 6.1.20.
+    - **`select` y `dateClick` son dos cosas distintas.** `select` es una selección: con
+      mouse sale con un clic o un arrastre; en táctil exige mantener apretado
+      (`longPressDelay`, 1000 ms por defecto). `dateClick` sale con cualquier toque que no
+      haya sido un scroll. El turnero solo escuchaba `select`.
+    - **Regla que queda:** con **mouse** manda `select`, como siempre, y `dateClick` se
+      ignora (un clic dispara los dos). En **táctil** un toque lo resuelve `dateClick`, y
+      `select` solo resuelve la selección de varios renglones (apretar y arrastrar).
+    - **Un gesto, un modal.** Un toque largo sin mover dispara **los dos**: primero `select`,
+      de un solo renglón, y un instante después `dateClick`. Por eso `select` **descarta** la
+      selección táctil de un solo renglón (o de un solo día en el mes). Sin ese descarte se
+      abrirían dos modales con franjas distintas.
+    - **Cómo se sabe si fue un toque:** por el tipo del evento original que FullCalendar pasa
+      en `jsEvent` (empieza con "touch"). La librería escucha eventos de mouse y de toque,
+      no Pointer Events, y después de un toque ignora los eventos de mouse que el navegador
+      emula. ⚠ No usar `instanceof TouchEvent`: Safari de escritorio no tiene ese constructor.
+    - **El toque se lleva a la media hora** (10:10 y 10:20 proponen 10:00 a 10:30). Los
+      renglones de la grilla son de 10 minutos, finos para un dedo; así la zona de toque
+      son tres renglones. El **clic con mouse sigue proponiendo 10 minutos**: no se cambió.
+    - **No bajar `longPressDelay`** para "arreglar" el toque: es lo que distingue un toque de
+      una selección, y también gobierna el arrastre de eventos.
+    - **Cómo se probó:** un banco aparte con la misma versión y la misma lógica, en un Chrome
+      real con táctil emulado: toque corto, toque largo, apretar y arrastrar, scroll y toque
+      en el mes. ⚠ **No se probó en Safari de iPhone.** En Chrome el clic que el navegador
+      manda después del toque llega **antes** que `dateClick`; si en otro navegador llegara
+      después, caería sobre el modal recién abierto y podría activar algo adentro.
+    - **La vista activa se lee del calendario** (`datesSet`), no de un estado paralelo. El
+      efecto que elige la vista según el ancho solo fija el **valor por defecto** al montar
+      y al cruzar los 768 px; no pisa lo que eligió el usuario.
+    - ⚠ **Limitación conocida, anterior a esta rama:** la grilla dibuja en la zona horaria
+      **del dispositivo** y los formularios trabajan en hora de Argentina. Con el dispositivo
+      en otro huso, lo que se toca en la grilla abre el formulario con otra hora. El botón
+      creador no tiene el problema. Ver `PENDIENTES.md` → *El turnero en el celular*.

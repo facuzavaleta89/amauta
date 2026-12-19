@@ -36,7 +36,9 @@ decidido**: es el punto de partida para cuando se llegue a ese paso.
      imprimir. **⬜ Falta:** elegir un período (pedido del 2026-12-16).
    - **✅ Seguridad de `profiles`** (migración 050, diciembre de 2026): cerrados los dos
      huecos. **⬜ Quedan tres del mismo tipo**, menos graves (Bloque B).
-   - **⬜ Pedido del 2026-12-18 — el turnero en el celular** (ver más abajo en este bloque).
+   - **✅ El turnero en el celular** (2026-12-18, pedido desde el uso real): un toque crea,
+     botón "Nuevo turno" y vistas Día / Semana / Mes. Quedan observaciones abiertas más
+     abajo en este bloque.
    - **⬜ Después: Contabilidad**,
      que sigue sin definir.
 3. **⬜ Generalización de la app** a otras profesiones de la salud (nutricionistas,
@@ -234,25 +236,49 @@ electrónica son otro proyecto. Va a necesitar permisos nuevos.
   - y los pendientes de salida (región, baja de difusión, verificación del baseline) pesan
     más con cada consultorio nuevo.
 
-### El turnero en el celular — pedido del 2026-12-18, SIN EMPEZAR
+### El turnero en el celular — HECHO el 2026-12-18 (`feat/turnero-movil`)
 
-Dos problemas, los dos reportados desde el uso real:
+Dos problemas reportados desde el uso real, los dos resueltos:
 
-- **⬜ Cuesta abrir un turno nuevo tocando la agenda.** Causa encontrada leyendo el código:
-  el calendario solo crea turnos por **selección**, y en pantallas táctiles FullCalendar
-  exige **mantener apretado alrededor de un segundo** para empezar una selección. Un toque
-  corto no hace nada. Además las franjas son de 10 minutos, o sea, renglones muy finos.
-  - *Propuesta:* que un **toque simple** sobre la agenda abra el turno nuevo en ese horario,
-    y sumar un botón **"Nuevo turno"** siempre visible, que no dependa de acertarle a la
-    grilla. Los botones "Turno" y "Bloquear horario" de hoy eligen el **modo**; no crean nada.
-- **⬜ En el celular solo existe la vista de día.** No es un error: la barra del calendario
-  en pantallas angostas no ofrece Semana ni Mes, y un efecto fuerza la vista de día.
-  - *Propuesta:* un selector Día / Semana / Mes también en el celular, con el mismo control
-    segmentado de Estadísticas. En Mes, tocar un día lleva a la vista de ese día.
-  - ⚠ En un celular la semana son siete columnas de unos 40 px: sirve para ver qué está
-    ocupado, no para leer nombres. Si no alcanza, la alternativa es una vista de tres días.
-  - Hoy en el celular tampoco se puede **arrastrar** un turno para moverlo; es a propósito
-    (arrastrar compite con el scroll) y no se pidió cambiarlo.
+- **✅ Costaba abrir un turno nuevo tocando la agenda.** Causa: el calendario solo creaba
+  turnos por **selección**, y en pantallas táctiles FullCalendar exige mantener apretado
+  alrededor de un segundo. Ahora un **toque simple** abre el turno nuevo en la media hora
+  tocada, y hay un botón **"Nuevo turno"** siempre visible. Detalle: `CLAUDE.md` → nota
+  técnica 52.
+- **✅ En el celular solo existía la vista de día.** Ahora hay un selector Día / Semana /
+  Mes. En Mes, tocar un día lleva a ese día. Detalle visual: `DESIGN.md` → *El turnero en
+  el celular*.
+- **✅ De paso:** el calendario se cortaba abajo cuando la barra de acciones ocupaba dos
+  renglones.
+
+**Cómo se verificó.** La lógica del toque, en un banco de pruebas aparte con un Chrome real
+y táctil emulado. La pantalla, a mano en el navegador en modo celular. ⚠ **No se probó en
+un teléfono real ni en Safari de iPhone.**
+
+Lo que quedó abierto:
+
+- **⬜ Confirmarlo en el teléfono de quien lo pidió.** Y si es un iPhone, mirar en especial
+  que al abrirse el turno nuevo **no se active nada solo** dentro del formulario (el motivo
+  está en la nota técnica 52).
+- **⬜ PREGUNTA SIN RESPONDER — ¿los turnos de 10 minutos son a propósito?** En escritorio,
+  un clic simple propone 10 minutos, y 21 de los 108 turnos médicos del consultorio real
+  duraban eso (conteo del 2026-12-18). Si es la duración que quedó sin corregir, conviene
+  que el clic también proponga 30 minutos. Es un cambio chico, en rama aparte.
+- **⬜ La grilla usa la hora del dispositivo y los formularios la de Argentina.** Anterior a
+  esta rama. Con el dispositivo en otro huso horario, tocar o seleccionar las 10:00 abre el
+  formulario con otra hora. Hoy no afecta a nadie; **hay que resolverlo antes de abrir el
+  producto**, junto con la pregunta de fondo: si cada consultorio tendrá su propia zona
+  horaria.
+- **⬜ En el celular, la primera carga dibuja un instante la vista de semana** y recién
+  después pasa a día, y pide los turnos dos veces (leído en el código, sin medir). Anterior
+  a esta rama: el ancho de la pantalla se conoce recién en el navegador. Molestia menor.
+- **⬜ Estadísticas puede adoptar `ControlSegmentado`.** Hoy dibuja el suyo a mano, con las
+  mismas clases. Es un reemplazo sin cambio visual.
+- **⬜ DECISIONES SEÑALADAS Y NO OBJETADAS, revisables:** el botón creador y el modo "Turno" activo quedan
+  del mismo verde, uno al lado del otro; y el mes del celular muestra un solo renglón por
+  día. Las palancas de las dos están en `DESIGN.md`.
+- **⬜ Si la semana en el celular no alcanza** (siete columnas de unos 40 px, sin nombres),
+  la alternativa es una vista de tres días.
 
 ### Tanda de diciembre de 2026 — turnero y colores (2026-12-08 al 2026-12-11)
 
