@@ -10,8 +10,8 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { MetricaGrafico } from '@/components/pacientes/metricas/metrica-grafico'
 import { MetricaResumen } from '@/components/pacientes/metricas/metrica-resumen'
-import { MetricaSelector } from '@/components/pacientes/metricas/metrica-selector'
 import { MetricaTabla } from '@/components/pacientes/metricas/metrica-tabla'
+import { MetricasFiltros } from '@/components/pacientes/metricas/metricas-filtros'
 import { CATALOGO_PARAMETROS } from '@/lib/parametros/catalogo'
 import {
   columnasConsulta,
@@ -21,15 +21,25 @@ import {
 import {
   agruparPorModulo,
   armarMetricas,
+  contarRegistros,
   medicionesDeMetrica,
   metricasConDatos,
   resolverMetrica,
 } from '@/lib/parametros/metricas'
-import { formatFechaAR } from '@/lib/utils/format-date'
+import {
+  filtrarPorRango,
+  preajustesValidos,
+  rangoVisible,
+  resolverPeriodoMetricas,
+} from '@/lib/parametros/periodo'
+import { PREAJUSTES_PERIODO } from '@/lib/parametros/preajustes'
+import { describirRango, describirRangoCorto } from '@/lib/utils/dias-calendario'
+import { formatFechaAR, hoyAR } from '@/lib/utils/format-date'
+import { primerParametro, type ParametrosUrl } from '@/lib/validations/shared'
 
 interface Props {
   params: Promise<{ id: string }>
-  searchParams: Promise<{ metrica?: string | string[] }>
+  searchParams: Promise<ParametrosUrl>
 }
 
 export const metadata: Metadata = {
@@ -38,15 +48,16 @@ export const metadata: Metadata = {
 
 /**
  * Evolución de los parámetros clínicos de un paciente, a partir de sus consultas
- * FINALIZADAS.
+ * FINALIZADAS, en el período que se elija (por defecto, todo el historial).
  *
  * ⚠ La página no sabe qué parámetros existen ni de dónde salen: recorre el catálogo
- * (`lib/parametros/`) y trabaja con mediciones. El catálogo se pasa como argumento a las
- * funciones de métricas; el día que haya uno por profesional, se cambia acá cuál se pasa.
+ * (`lib/parametros/`) y trabaja con mediciones. El catálogo y la lista de preajustes de
+ * período se pasan como argumento; el día que haya uno por profesional, se cambia acá
+ * cuál se pasa. Es el ÚNICO lugar que decide qué preajustes se ofrecen.
  */
 export default async function MetricasPage({ params, searchParams }: Props) {
   const { id } = await params
-  const { metrica: metricaParam } = await searchParams
+  const sp = await searchParams
   const supabase = await createClient()
 
   const { data: { user } } = await supabase.auth.getUser()
@@ -73,9 +84,16 @@ export default async function MetricasPage({ params, searchParams }: Props) {
   if (pacienteError || !paciente) notFound()
 
   const catalogo = CATALOGO_PARAMETROS
+  const preajustes = preajustesValidos(PREAJUSTES_PERIODO)
+  const hoy = hoyAR()
+  const periodo = resolverPeriodoMetricas(sp, preajustes, hoy)
+  const hayPeriodo = periodo.rango !== null
 
   // Solo finalizadas: un borrador es provisorio (regla de negocio 1). Las columnas las
   // decide el catálogo; la página no las nombra.
+  // ⚠ Se traen TODAS, sin filtrar por período: la lista de métricas y el aviso de "en
+  // todo el historial hay N" necesitan también los registros de fuera del período. El
+  // período se aplica en memoria (`filtrarPorRango`).
   const { data: filas, error: consultasError } = await supabase
     .from('consultas')
     .select(columnasConsulta(catalogo.parametros).join(', '))
@@ -90,22 +108,34 @@ export default async function MetricasPage({ params, searchParams }: Props) {
   }
 
   const mediciones = medicionesDesdeConsultas(filas ?? [], catalogo.parametros)
+  const delPeriodo = filtrarPorRango(mediciones, periodo.rango)
+  // La lista del selector es la del HISTORIAL; la cantidad entre paréntesis, la del período.
   const conDatos = metricasConDatos(armarMetricas(catalogo), mediciones)
-  const idPedido = Array.isArray(metricaParam) ? metricaParam[0] : metricaParam
-  const metrica = resolverMetrica(conDatos, idPedido)
-  const deLaMetrica = metrica ? medicionesDeMetrica(mediciones, metrica) : []
+  const enPeriodo = contarRegistros(conDatos, delPeriodo)
+  const metrica = resolverMetrica(conDatos, primerParametro(sp.metrica), enPeriodo)
+  const deLaMetricaTodas = metrica ? medicionesDeMetrica(mediciones, metrica) : []
+  const deLaMetrica = metrica ? medicionesDeMetrica(delPeriodo, metrica) : []
+  const rangoTexto = periodo.rango
+    ? describirRangoCorto(periodo.rango.desdeDia, periodo.rango.hastaDia)
+    : null
+  const periodoImpresion = periodo.rango
+    ? `Período: ${describirRango(periodo.rango.desdeDia, periodo.rango.hastaDia)}`
+    : describirRango(null, hoy)
 
   // Línea solo-impresión. ⚠ El profesional es el TITULAR del consultorio, no quien imprime
   // (puede ser un asistente). `profiles_select` deja que el asistente lea el perfil de su
-  // médico. Si la lectura falla o el nombre está vacío, sale solo la fecha: no es motivo
-  // para romper la página. El día es el del RENDER, en zona AR (nota 48, trampa 4).
+  // médico. Si la lectura falla o el nombre está vacío, salen solo el período y la fecha:
+  // no es motivo para romper la página. El día es el del RENDER, en zona AR (nota 48,
+  // trampa 4).
   const { data: titular } = await supabase
     .from('profiles')
     .select('full_name')
     .eq('id', tenantMedicoId)
     .maybeSingle<{ full_name: string | null }>()
   const impreso = `Impreso el ${formatFechaAR(new Date(), 'dd/MM/yyyy')}`
-  const lineaImpresion = [titular?.full_name?.trim(), impreso].filter(Boolean).join(' · ')
+  const lineaImpresion = [titular?.full_name?.trim(), periodoImpresion, impreso]
+    .filter(Boolean)
+    .join(' · ')
 
   return (
     // ⚠ `data-pagina-imprimible`: con este atributo, las reglas de impresión de
@@ -148,35 +178,71 @@ export default async function MetricasPage({ params, searchParams }: Props) {
         </Card>
       ) : (
         <>
-          <MetricaSelector grupos={agruparPorModulo(conDatos, catalogo)} seleccionada={metrica.id} />
+          <MetricasFiltros
+            grupos={agruparPorModulo(enPeriodo, catalogo)}
+            metrica={metrica.id}
+            periodo={periodo.clave}
+            preajustes={preajustes}
+            rangoVisible={rangoVisible(periodo, deLaMetricaTodas, hoy)}
+            rangoTexto={rangoTexto}
+          />
 
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base font-semibold">{metrica.etiqueta}</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-6">
-              <MetricaResumen metrica={metrica} mediciones={deLaMetrica} />
-              {deLaMetrica.length >= 2 ? (
-                <MetricaGrafico metrica={metrica} mediciones={deLaMetrica} />
-              ) : (
-                <p className="rounded-lg border border-border bg-muted px-3 py-2 text-xs text-muted-foreground">
-                  Hacen falta al menos dos registros para ver la evolución.
+          {deLaMetrica.length === 0 ? (
+            // La métrica elegida no tiene registros en el período: NO se cambia de métrica,
+            // y no se dibujan resumen, gráfico ni tabla vacíos.
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base font-semibold">{metrica.etiqueta}</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3 text-sm text-muted-foreground">
+                <p>
+                  No hay registros de {metrica.etiqueta} en este período. En todo el historial
+                  hay {metrica.registros}.
                 </p>
-              )}
-            </CardContent>
-          </Card>
+                <Button asChild variant="outline" size="sm" className="print:hidden">
+                  <Link
+                    href={`/pacientes/${id}/metricas?metrica=${encodeURIComponent(metrica.id)}`}
+                    replace
+                    scroll={false}
+                  >
+                    Ver todo el historial
+                  </Link>
+                </Button>
+              </CardContent>
+            </Card>
+          ) : (
+            <>
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-base font-semibold">{metrica.etiqueta}</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-6">
+                  <MetricaResumen metrica={metrica} mediciones={deLaMetrica} delPeriodo={hayPeriodo} />
+                  {deLaMetrica.length >= 2 ? (
+                    <MetricaGrafico metrica={metrica} mediciones={deLaMetrica} />
+                  ) : (
+                    <p className="rounded-lg border border-border bg-muted px-3 py-2 text-xs text-muted-foreground">
+                      {hayPeriodo
+                        ? 'Hacen falta al menos dos registros en el período para ver la evolución.'
+                        : 'Hacen falta al menos dos registros para ver la evolución.'}
+                    </p>
+                  )}
+                </CardContent>
+              </Card>
 
-          {/* ⚠ `data-imprimir-partible`: la tabla puede ser más larga que una hoja, así que esta
-              card SÍ se parte al imprimir (por filas, con el encabezado repetido). Las demás
-              cards no. Ver el bloque `@media print` de `globals.css`. */}
-          <Card data-imprimir-partible>
-            <CardHeader>
-              <CardTitle className="text-base font-semibold">Registros</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <MetricaTabla metrica={metrica} mediciones={deLaMetrica} />
-            </CardContent>
-          </Card>
+              {/* ⚠ `data-imprimir-partible`: la tabla puede ser más larga que una hoja, así que
+                  esta card SÍ se parte al imprimir (por filas, con el encabezado repetido).
+                  Las demás cards no. Ver el bloque `@media print` de `globals.css`. */}
+              <Card data-imprimir-partible>
+                <CardHeader>
+                  <CardTitle className="text-base font-semibold">Registros</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <MetricaTabla metrica={metrica} mediciones={deLaMetrica} />
+                </CardContent>
+              </Card>
+            </>
+          )}
         </>
       )}
     </div>

@@ -80,14 +80,23 @@ export function medicionesDeMetrica(mediciones: readonly Medicion[], metrica: Me
   return mediciones.filter((m) => tieneValor(m, metrica))
 }
 
+/**
+ * Las mismas métricas, con la cantidad de mediciones que tienen algún valor de cada una.
+ * No descarta las que dan 0: sirve para contar un período sobre la lista del historial.
+ */
+export function contarRegistros(
+  metricas: readonly MetricaDef[],
+  mediciones: readonly Medicion[],
+): MetricaConDatos[] {
+  return metricas.map((m) => ({ ...m, registros: mediciones.filter((med) => tieneValor(med, m)).length }))
+}
+
 /** Solo las métricas con al menos un registro, con su cantidad. Conserva el orden. */
 export function metricasConDatos(
   metricas: readonly MetricaDef[],
   mediciones: readonly Medicion[],
 ): MetricaConDatos[] {
-  return metricas
-    .map((m) => ({ ...m, registros: mediciones.filter((med) => tieneValor(med, m)).length }))
-    .filter((m) => m.registros > 0)
+  return contarRegistros(metricas, mediciones).filter((m) => m.registros > 0)
 }
 
 /** La primera con dos o más registros; si ninguna llega a dos, la primera con uno. */
@@ -95,12 +104,24 @@ export function metricaPorDefecto(metricas: readonly MetricaConDatos[]): Metrica
   return metricas.find((m) => m.registros >= 2) ?? metricas.find((m) => m.registros >= 1) ?? null
 }
 
-/** La de la URL si es una de las que tienen datos; si no, la por defecto. */
+/**
+ * La métrica que se muestra, de la lista del historial (`metricasConDatos` sobre todas
+ * las mediciones):
+ *  1. la de la URL, si es una de esa lista (aunque no tenga registros en el período);
+ *  2. si no, la por defecto según los conteos del PERÍODO (`enPeriodo`, la misma lista
+ *     contada con `contarRegistros` sobre las mediciones del período);
+ *  3. si en el período no hay ningún registro, la por defecto sobre todo el historial.
+ * Sin período, `enPeriodo` es la misma lista y los pasos 2 y 3 coinciden.
+ */
 export function resolverMetrica(
-  metricas: readonly MetricaConDatos[],
+  historial: readonly MetricaConDatos[],
   id: string | undefined,
+  enPeriodo: readonly MetricaConDatos[] = historial,
 ): MetricaConDatos | null {
-  return metricas.find((m) => m.id === id) ?? metricaPorDefecto(metricas)
+  const pedida = historial.find((m) => m.id === id)
+  if (pedida) return pedida
+  const idPorDefecto = (metricaPorDefecto(enPeriodo) ?? metricaPorDefecto(historial))?.id
+  return historial.find((m) => m.id === idPorDefecto) ?? null
 }
 
 /** Agrupa por módulo, en el orden de los módulos del catálogo. Omite los grupos vacíos. */

@@ -1,10 +1,8 @@
 'use client'
 
-import { useState, useTransition, type FormEvent } from 'react'
+import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { Loader2 } from 'lucide-react'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import {
   Select,
   SelectContent,
@@ -12,9 +10,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { RangoPersonalizado } from '@/components/shared/rango-personalizado'
 import { cn } from '@/lib/utils/cn'
 import {
-  FECHA_MINIMA_PERSONALIZADO,
   GRANULARIDAD_LABELS,
   GRANULARIDADES,
   PERIODO_LABELS,
@@ -171,78 +169,5 @@ export function PeriodoSelector({
         )}
       </span>
     </div>
-  )
-}
-
-interface RangoPersonalizadoProps {
-  /** Rango vigente (el que resolvió el servidor): siembra los inputs y define "sin cambios". */
-  desdeVigente: string
-  hastaVigente: string
-  deshabilitado: boolean
-  onAplicar: (desde: string, hasta: string) => void
-}
-
-/**
- * Dos `<input type="date">` y un botón "Aplicar", dentro de un `<form>` (Enter = Aplicar).
- *
- * ⚠ Los inputs NO navegan solos. Al tipear el año con el teclado, un input de fecha emite
- * fechas intermedias válidas (0002, 0020, 0202…): navegar en cada `onChange` mandaba esas
- * fechas al servidor, `resolverPeriodo` las descartaba, la página caía a "Este mes" y los
- * inputs se desmontaban en mitad del tipeo. Ahora solo cambia el estado local.
- */
-function RangoPersonalizado({ desdeVigente, hastaVigente, deshabilitado, onAplicar }: RangoPersonalizadoProps) {
-  const [desde, setDesde] = useState(desdeVigente)
-  const [hasta, setHasta] = useState(hastaVigente)
-
-  const completo = desde !== '' && hasta !== ''
-  const invertido = completo && desde > hasta
-  // Mismo criterio que `resolverPeriodo`: antes del piso, el servidor caería al default.
-  const antesDelPiso = desde !== '' && desde < FECHA_MINIMA_PERSONALIZADO
-  const sinCambios = desde === desdeVigente && hasta === hastaVigente
-  const puedeAplicar = completo && !invertido && !antesDelPiso && !sinCambios && !deshabilitado
-
-  function aplicar(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault()
-    if (puedeAplicar) onAplicar(desde, hasta)
-  }
-
-  return (
-    <form onSubmit={aplicar} className="flex flex-wrap items-center gap-2">
-      <Input
-        type="date"
-        aria-label="Desde"
-        className="w-40"
-        value={desde}
-        min={FECHA_MINIMA_PERSONALIZADO}
-        max={hasta || undefined}
-        disabled={deshabilitado}
-        aria-invalid={invertido || antesDelPiso || undefined}
-        onChange={(e) => setDesde(e.target.value)}
-      />
-      <span className="text-sm text-muted-foreground">a</span>
-      <Input
-        type="date"
-        aria-label="Hasta"
-        className="w-40"
-        value={hasta}
-        min={desde || FECHA_MINIMA_PERSONALIZADO}
-        disabled={deshabilitado}
-        aria-invalid={invertido || undefined}
-        onChange={(e) => setHasta(e.target.value)}
-      />
-      <Button type="submit" disabled={!puedeAplicar}>
-        Aplicar
-      </Button>
-      {invertido && (
-        <span className="text-xs text-destructive-strong">
-          La fecha de inicio es posterior a la de fin.
-        </span>
-      )}
-      {!invertido && antesDelPiso && (
-        <span className="text-xs text-destructive-strong">
-          La fecha de inicio no puede ser anterior al 1 de enero de 2000.
-        </span>
-      )}
-    </form>
   )
 }

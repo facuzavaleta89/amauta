@@ -21,6 +21,14 @@ export const requiredDateSchema = z
   .min(1, 'La fecha es obligatoria')
   .refine(isValidDateStr, 'Fecha inválida')
 
+// ── Parámetros de la URL ─────────────────────────────────────────────────────
+/** `searchParams` de una página: un parámetro puede venir repetido (`?a=1&a=2`). */
+export type ParametrosUrl = Record<string, string | string[] | undefined>
+
+/** El primer valor de un parámetro que puede venir repetido. */
+export const primerParametro = (v: string | string[] | undefined) =>
+  Array.isArray(v) ? v[0] : v
+
 // ── UUID ──────────────────────────────────────────────────────────────────────
 /** Schema reutilizable para IDs UUID (usado en path params y foreign keys) */
 export const uuidSchema = z.string().uuid('ID inválido')

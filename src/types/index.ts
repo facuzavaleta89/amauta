@@ -19,4 +19,5 @@ export * from './mensaje'    // MensajeInterno, MensajeInsertar, MensajeFormValu
 export * from './nota'       // Nota, NotaInsert, NotaUpdate
 export * from './notificacion' // Notificacion, NotificacionTipo, ItemPendiente, ITEM_TYPE_SOLICITUD
 export * from './estadisticas' // EstadisticasConsultorio, Granularidad, PeriodoClave
-export * from './parametros'   // ParametroDef, CatalogoParametros, Medicion, MetricaDef…
+export * from './parametros'   // ParametroDef, CatalogoParametros, Medicion, MetricaDef, PeriodoMetricas…
+export * from './periodo'      // RangoDias, PreajustePeriodo
