@@ -12,8 +12,9 @@
 // Separación de responsabilidades:
 //   · generarPdfDocumento()  → arma el PDF en memoria (Buffer). Puro salvo la
 //     lectura del médico firmante. Lo usan tanto la emisión como el fallback.
-//   · persistirPdfDocumento() → sube a Storage + escribe pdf_path/pdf_generado_at.
-//     Best-effort: nunca lanza, devuelve el path o null.
+//   · persistirPdfDocumento() → sube a Storage (una sola vez, sin upsert) +
+//     escribe pdf_path/pdf_generado_at con el admin client. Best-effort: nunca
+//     lanza, devuelve el path o null.
 //   · congelarPdfDocumento() → orquesta generar+persistir bajo un timeout, para
 //     que un Storage lento no bloquee la emisión. Total (nunca rechaza).
 // ============================================================================
@@ -194,10 +195,24 @@ export async function generarPdfDocumento(
 // ── Persistencia (Storage + fila) ────────────────────────────────────────────
 
 /**
- * Sube el PDF al bucket `documentos` (upsert, path determinístico) y escribe
- * pdf_path + pdf_generado_at en la fila. Usa el CLIENTE DE SESIÓN: las políticas
- * de INSERT/UPDATE del bucket y de la tabla ya exigen crear_pedidos/crear_certificados,
- * y quien emite tiene ese permiso.
+ * Sube el PDF al bucket `documentos` y escribe pdf_path + pdf_generado_at en la fila.
+ *
+ * ⚠ El objeto se crea UNA sola vez, al emitir: `upsert: false`. Un PDF congelado no
+ * se pisa (regla de negocio 5), y desde la migración 051 la base tampoco lo permite:
+ * no hay política de UPDATE sobre los objetos del bucket. Como el `documento_id`
+ * acaba de nacer, el path no puede existir todavía; si existiera, la subida falla y
+ * el documento queda con pdf_path NULL (la descarga regenera al vuelo).
+ *
+ * Dos clientes, a propósito:
+ *   · La SUBIDA va con el CLIENTE DE SESIÓN: la política de INSERT del bucket exige
+ *     crear_pedidos/crear_certificados y el tenant en el primer segmento del path,
+ *     y quien emite cumple las dos.
+ *   · El UPDATE de pdf_path/pdf_generado_at va con el ADMIN CLIENT. Desde la 051
+ *     un usuario solo puede escribir `estado` en estas tablas (y solo el médico,
+ *     para anular): el congelado es una escritura del SISTEMA, no del usuario.
+ *     Como el admin bypassa RLS, la guarda de consultorio es explícita:
+ *     `id` + `firmado_por = medicoId`. `medicoId` es el `tenantMedicoId` del POST
+ *     que emite, el mismo valor que ese POST escribe en `firmado_por`.
  *
  * Best-effort: nunca lanza. Devuelve el path guardado o null si algo falló (el
  * documento queda emitido con pdf_path NULL y la descarga cae al fallback).
@@ -214,25 +229,29 @@ export async function persistirPdfDocumento(
 
     const { error: uploadError } = await supabase.storage
       .from(DOCUMENTOS_BUCKET)
-      .upload(path, buffer, { contentType: 'application/pdf', upsert: true })
+      .upload(path, buffer, { contentType: 'application/pdf', upsert: false })
 
     if (uploadError) {
       console.error(`[documentos] upload falló (${tipo} ${documentoId}):`, uploadError)
       return null
     }
 
-    const { error: updateError } = await supabase
+    const admin = createAdminClient()
+    const { data: actualizadas, error: updateError } = await admin
       .from(TABLA_POR_TIPO[tipo])
       .update({ pdf_path: path, pdf_generado_at: new Date().toISOString() })
       .eq('id', documentoId)
+      .eq('firmado_por', medicoId)
+      .select('id')
 
-    if (updateError) {
+    if (updateError || !actualizadas || actualizadas.length === 0) {
       // El objeto quedó subido pero la fila sigue con pdf_path NULL: la descarga
       // regenerará al vuelo (fallback). Queda un objeto sin referencia; se registra.
+      // 0 filas = el documento no es de ese consultorio: no debería pasar nunca.
       console.error(
         `[documentos] UPDATE pdf_path falló (${tipo} ${documentoId}); objeto sin referencia:`,
         path,
-        updateError,
+        updateError ?? 'ninguna fila coincidió con id + firmado_por',
       )
       return null
     }

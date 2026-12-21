@@ -369,7 +369,7 @@ CREATE INDEX idx_historia_paciente ON public.historia_clinica(paciente_id);
 -- parámetros metabólicos son (6,2), no (5,1); created_at/updated_at son NULLABLE).
 CREATE TABLE public.consultas (
   id                     UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  paciente_id            UUID NOT NULL REFERENCES public.pacientes(id) ON DELETE CASCADE,
+  paciente_id            UUID NOT NULL REFERENCES public.pacientes(id) ON DELETE RESTRICT,  -- 051: antes CASCADE; un paciente con actuaciones no se borra
   medico_id              UUID NOT NULL REFERENCES public.profiles(id),  -- tenant key
   fecha_hora             TIMESTAMPTZ NOT NULL DEFAULT now(),
   -- Motivo y anamnesis
@@ -425,7 +425,7 @@ CREATE INDEX consultas_fecha_hora_idx  ON public.consultas(fecha_hora DESC);
 -- Archivos de estudios complementarios (bucket privado "estudios") por paciente.
 CREATE TABLE public.estudios (
   id            UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-  paciente_id   UUID NOT NULL REFERENCES public.pacientes(id) ON DELETE CASCADE,
+  paciente_id   UUID NOT NULL REFERENCES public.pacientes(id) ON DELETE RESTRICT,  -- 051: antes CASCADE; un paciente con actuaciones no se borra
   nombre        TEXT NOT NULL,
   tipo          TEXT,
   fecha_estudio DATE,
@@ -444,7 +444,7 @@ CREATE INDEX idx_estudios_fecha    ON public.estudios(fecha_estudio);
 -- Series temporales de laboratorio/antropometría (modelo legacy, para gráficos).
 CREATE TABLE public.evoluciones (
   id            UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-  paciente_id   UUID NOT NULL REFERENCES public.pacientes(id) ON DELETE CASCADE,
+  paciente_id   UUID NOT NULL REFERENCES public.pacientes(id) ON DELETE RESTRICT,  -- 051: antes CASCADE; un paciente con actuaciones no se borra
   fecha         DATE NOT NULL DEFAULT CURRENT_DATE,
   peso               NUMERIC(5,2),
   perimetro_cintura  NUMERIC(5,2),
@@ -1463,13 +1463,35 @@ CREATE POLICY "historia_delete" ON public.historia_clinica
 --   check_permiso(). Las cuatro políticas de abajo son las únicas correctas.
 CREATE POLICY "consultas_select" ON public.consultas
   FOR SELECT TO authenticated USING (public.check_permiso(auth.uid(), 'ver_historia_clinica') AND medico_id = get_medico_id());
+-- consultas_insert y consultas_update: REESCRITAS por la migración 051 (diciembre de 2026).
+--   · Nacer finalizada exige `finalizar_consultas` (antes alcanzaba con `crear_consultas`).
+--   · Solo un BORRADOR admite UPDATE. La fila nueva puede seguir en borrador (con
+--     `crear_consultas`) o pasar a finalizada (con `finalizar_consultas`).
+--   ⚠ El WITH CHECK del UPDATE no es redundante: sin él Postgres aplica el USING
+--     (`estado = 'borrador'`) a la fila NUEVA y finalizar fallaría siempre.
+--   `check_permiso` devuelve TRUE para el médico. Ver CLAUDE.md → nota técnica 53.
 CREATE POLICY "consultas_insert" ON public.consultas
-  FOR INSERT TO authenticated WITH CHECK (public.check_permiso(auth.uid(), 'crear_consultas') AND medico_id = get_medico_id());
+  FOR INSERT TO authenticated
+  WITH CHECK (
+    medico_id = public.get_medico_id()
+    AND public.check_permiso(auth.uid(), 'crear_consultas')
+    AND (estado = 'borrador' OR public.check_permiso(auth.uid(), 'finalizar_consultas'))
+  );
 CREATE POLICY "consultas_update" ON public.consultas
-  FOR UPDATE TO authenticated USING (medico_id = get_medico_id() AND (
-    public.get_user_role(auth.uid()) = 'medico'
-    OR public.check_permiso(auth.uid(), 'crear_consultas')
-    OR public.check_permiso(auth.uid(), 'finalizar_consultas')));
+  FOR UPDATE TO authenticated
+  USING (
+    medico_id = public.get_medico_id()
+    AND estado = 'borrador'
+    AND (public.check_permiso(auth.uid(), 'crear_consultas')
+         OR public.check_permiso(auth.uid(), 'finalizar_consultas'))
+  )
+  WITH CHECK (
+    medico_id = public.get_medico_id()
+    AND (
+      (estado = 'borrador' AND public.check_permiso(auth.uid(), 'crear_consultas'))
+      OR (estado = 'finalizada' AND public.check_permiso(auth.uid(), 'finalizar_consultas'))
+    )
+  );
 -- consultas_delete: REESCRITA por la migración 038 (antes solo-médico:
 -- `get_user_role(auth.uid()) = 'medico' AND medico_id = auth.uid()`). Habilita el descarte
 -- de BORRADORES por su autor, con tres condiciones:
@@ -1622,9 +1644,28 @@ CREATE POLICY "pedidos_select" ON public.pedidos
 CREATE POLICY "pedidos_insert" ON public.pedidos
   FOR INSERT TO authenticated WITH CHECK (public.check_permiso(auth.uid(), 'crear_pedidos')
     AND EXISTS (SELECT 1 FROM public.pacientes WHERE id = pedidos.paciente_id AND creado_por = get_medico_id()));
+-- pedidos_update: REESCRITA por la migración 051. Lo único que un usuario le puede hacer a un
+-- documento emitido es ANULARLO, y solo el médico. El privilegio de UPDATE es solo sobre
+-- `estado`; `pdf_path` y `pdf_generado_at` los escribe el servidor con el cliente admin.
+-- Un anulado no vuelve a emitido (el USING exige `emitido`).
+REVOKE UPDATE ON public.pedidos FROM authenticated, anon;
+GRANT UPDATE (estado) ON public.pedidos TO authenticated;
 CREATE POLICY "pedidos_update" ON public.pedidos
-  FOR UPDATE TO authenticated USING (public.check_permiso(auth.uid(), 'crear_pedidos')
-    AND EXISTS (SELECT 1 FROM public.pacientes WHERE id = pedidos.paciente_id AND creado_por = get_medico_id()));
+  FOR UPDATE TO authenticated
+  USING (
+    estado = 'emitido'
+    AND public.get_user_role(auth.uid()) = 'medico'
+    AND EXISTS (SELECT 1 FROM public.pacientes
+                WHERE pacientes.id = pedidos.paciente_id
+                  AND pacientes.creado_por = public.get_medico_id())
+  )
+  WITH CHECK (
+    estado = 'revocado'
+    AND public.get_user_role(auth.uid()) = 'medico'
+    AND EXISTS (SELECT 1 FROM public.pacientes
+                WHERE pacientes.id = pedidos.paciente_id
+                  AND pacientes.creado_por = public.get_medico_id())
+  );
 -- Sin política de DELETE: los pedidos NO se borran, solo se anulan (regla de negocio 5).
 -- La política pedidos_delete fue dropeada en la migración 025 (sin DELETE, RLS lo niega).
 
@@ -1635,9 +1676,28 @@ CREATE POLICY "certificados_select" ON public.certificados
 CREATE POLICY "certificados_insert" ON public.certificados
   FOR INSERT TO authenticated WITH CHECK (public.check_permiso(auth.uid(), 'crear_certificados')
     AND EXISTS (SELECT 1 FROM public.pacientes WHERE id = certificados.paciente_id AND creado_por = get_medico_id()));
+-- certificados_update: REESCRITA por la migración 051. Lo único que un usuario le puede hacer a un
+-- documento emitido es ANULARLO, y solo el médico. El privilegio de UPDATE es solo sobre
+-- `estado`; `pdf_path` y `pdf_generado_at` los escribe el servidor con el cliente admin.
+-- Un anulado no vuelve a emitido (el USING exige `emitido`).
+REVOKE UPDATE ON public.certificados FROM authenticated, anon;
+GRANT UPDATE (estado) ON public.certificados TO authenticated;
 CREATE POLICY "certificados_update" ON public.certificados
-  FOR UPDATE TO authenticated USING (public.check_permiso(auth.uid(), 'crear_certificados')
-    AND EXISTS (SELECT 1 FROM public.pacientes WHERE id = certificados.paciente_id AND creado_por = get_medico_id()));
+  FOR UPDATE TO authenticated
+  USING (
+    estado = 'emitido'
+    AND public.get_user_role(auth.uid()) = 'medico'
+    AND EXISTS (SELECT 1 FROM public.pacientes
+                WHERE pacientes.id = certificados.paciente_id
+                  AND pacientes.creado_por = public.get_medico_id())
+  )
+  WITH CHECK (
+    estado = 'revocado'
+    AND public.get_user_role(auth.uid()) = 'medico'
+    AND EXISTS (SELECT 1 FROM public.pacientes
+                WHERE pacientes.id = certificados.paciente_id
+                  AND pacientes.creado_por = public.get_medico_id())
+  );
 -- Sin política de DELETE: los certificados NO se borran, solo se anulan (regla de negocio 5).
 -- La política certificados_delete fue dropeada en la migración 025 (sin DELETE, RLS lo niega).
 
@@ -1736,6 +1796,11 @@ CREATE POLICY "mensajes_marcar_leido" ON public.mensajes_internos
     AND medico_id = get_medico_id()
     AND NOT es_grupal
     AND destinatario_id = auth.uid());
+-- Migración 051: la política decide QUÉ FILAS; estas dos líneas, QUÉ COLUMNAS. Quien recibe
+-- un mensaje solo puede marcarlo como leído. `ultima_actividad_at` la escribe el trigger
+-- `bump_actividad_hilo`, que es SECURITY DEFINER y no depende de este privilegio.
+REVOKE UPDATE ON public.mensajes_internos FROM authenticated, anon;
+GRANT UPDATE (leido, leido_at) ON public.mensajes_internos TO authenticated;
 -- ⚠ `medico_id = auth.uid()` se conserva TAL CUAL y NO se cambia por get_medico_id(): con
 -- auth.uid() entra SOLO el médico titular; con get_medico_id() entrarían sus asistentes, que
 -- resuelven al mismo tenant. Es lo que restringe el borrado al titular (regla de la 020).
@@ -1833,7 +1898,8 @@ ON CONFLICT (id) DO UPDATE
 -- el endpoint: consulta la fila con el cliente de sesión (RLS de la tabla exige el
 -- permiso específico) antes de bajar el objeto, así que conocer el path ya implica
 -- tener el permiso correcto. insert/update: tenant + (crear_pedidos OR crear_certificados).
--- UPDATE hace falta porque la subida usa upsert:true sobre el path determinístico.
+-- (Hasta la migración 051 había además una política de UPDATE, porque la subida usaba
+-- upsert:true sobre el path determinístico. Ver más abajo.)
 CREATE POLICY "documentos_objects_select" ON storage.objects
   FOR SELECT TO authenticated USING (
     bucket_id = 'documentos'
@@ -1846,18 +1912,8 @@ CREATE POLICY "documentos_objects_insert" ON storage.objects
     AND (storage.foldername(name))[1] = public.get_medico_id()::text
     AND (public.check_permiso(auth.uid(), 'crear_pedidos')
       OR public.check_permiso(auth.uid(), 'crear_certificados')));
-CREATE POLICY "documentos_objects_update" ON storage.objects
-  FOR UPDATE TO authenticated
-  USING (
-    bucket_id = 'documentos'
-    AND (storage.foldername(name))[1] = public.get_medico_id()::text
-    AND (public.check_permiso(auth.uid(), 'crear_pedidos')
-      OR public.check_permiso(auth.uid(), 'crear_certificados')))
-  WITH CHECK (
-    bucket_id = 'documentos'
-    AND (storage.foldername(name))[1] = public.get_medico_id()::text
-    AND (public.check_permiso(auth.uid(), 'crear_pedidos')
-      OR public.check_permiso(auth.uid(), 'crear_certificados')));
+-- Sin política de UPDATE (la migración 051 dropeó `documentos_objects_update`) ni de DELETE:
+-- el PDF congelado se sube UNA vez, con `upsert: false`, y no se pisa ni se borra.
 -- ⚠ NO hay política de DELETE para `documentos`, Y ES DELIBERADO (regla de negocio 5):
 --   los documentos emitidos no se borran nunca, solo se anulan (estado='revocado').
 --   Sin política, RLS niega el DELETE por defecto para `authenticated`. Difiere de

@@ -84,7 +84,9 @@ export function buildEstudioPath(
 //     El medico_id es el PRIMER segmento porque las políticas RLS de storage.objects
 //     lo comparan contra get_medico_id() para aislar por tenant (igual que `estudios`).
 //
-// El PDF se congela UNA sola vez, al emitir el documento (POST). En la descarga,
+// El PDF se congela UNA sola vez, al emitir el documento (POST), y no se pisa:
+// el bucket solo tiene políticas de SELECT e INSERT (sin UPDATE desde la 051, y
+// sin DELETE desde siempre). En la descarga,
 // si `pdf_path` existe se sirve ese objeto; si es NULL se regenera al vuelo SIN
 // persistir (no hay backfill: los documentos viejos siguen mutando a propósito).
 // ============================================================================
@@ -106,9 +108,12 @@ export type DocumentoTipo = 'pedido' | 'certificado' | 'receta'
  * Construye la ruta del objeto: {medico_id}/{tipo}/{documento_id}.pdf.
  *
  * A diferencia de `buildEstudioPath`, el path es DETERMINÍSTICO (sin UUID aleatorio):
- * el `documento_id` ya es único, y usarlo como nombre hace que regenerar el PDF del
- * mismo documento pise el MISMO objeto vía `upsert: true` en vez de dejar huérfanos.
- * Esto es lo que vuelve idempotente un reintento de emisión.
+ * el `documento_id` ya es único, así que no hace falta otro identificador, y un
+ * documento tiene a lo sumo UN objeto, ubicable a partir de su id.
+ *
+ * ⚠ El objeto se sube UNA vez, al emitir, con `upsert: false`: un PDF congelado no se
+ * pisa (regla de negocio 5). Desde la migración 051 la base tampoco lo permite: el
+ * bucket no tiene política de UPDATE. Ver `persistirPdfDocumento`.
  */
 export function buildDocumentoPath(
   medicoId: string,

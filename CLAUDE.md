@@ -45,8 +45,8 @@ ver `PENDIENTES.md`).
 > **Hoja de ruta vigente (diciembre de 2026):** 1) estética y funciones chicas —✅ hecho—,
 > 2) secciones nuevas —✅ Estadísticas; ✅ Métricas del paciente (falta sumarle períodos);
 > ✅ cerrados los dos huecos de `profiles` (migración 050); ✅ el turnero en el celular;
-> quedan tres huecos del tipo de `profiles`, menos graves, en `PENDIENTES.md` → Bloque B;
-> después Contabilidad—, 3) generalización a otras profesiones de la salud. El detalle está en
+> ✅ la base obliga la conservación de lo cerrado (migración 051); falta sumarle períodos a
+> Métricas; después Contabilidad—, 3) generalización a otras profesiones de la salud. El detalle está en
 > `PENDIENTES.md` → *Hoja de ruta*.
 
 ---
@@ -375,6 +375,8 @@ cliente de **sesión** — ver regla de negocio 16 y nota técnica 46.
 9. **Pacientes se archivan, no se borran** (Ley 26.529 — conservación de la HC). Archivar
    (`archivado_at`) los saca de listados y bloquea escritura (editar, emitir documentos,
    **crear consultas** y **agendarle turnos**), pero la HC queda de **solo lectura**.
+   **Desde la migración 051 la base misma impide borrar un paciente con consultas, estudios
+   o evoluciones** (antes se iban en cascada y solo lo frenaba el endpoint). Ver nota 53.
    ⚠ **Los turnos entraron en ese conjunto el 2026-09-04** y con el mismo criterio que pedidos,
    certificados y consultas: ni al **crear** (`POST /api/turnero` → 409) ni al **reasignar** un
    turno existente a un paciente archivado (`PATCH /api/turnero/[id]` → 409). Hasta entonces el
@@ -1161,6 +1163,33 @@ la hoja de ruta de diciembre (`PENDIENTES.md` → *Hoja de ruta*). ⚠ **Ninguna
 - Reglas y trampas del toque: **nota técnica 52**. Lo visual: `DESIGN.md` → *El turnero en
   el celular*.
 
+**SEGURIDAD — lo cerrado no se edita ni se borra, CON migración 051** (2026-12-18 al
+2026-12-21).
+- **`fix/inmutabilidad-en-base`.** Seis reglas que respetaba la app pero que la base no
+  obligaba. Ninguna cruzaba consultorios: en todas hacía falta ser un usuario del propio
+  consultorio, llamando a la base sin pasar por la app.
+  1. Una **consulta finalizada** se podía editar.
+  2. Se podía **borrar un paciente con toda su historia clínica**: la base dejaba al médico
+     borrar el paciente, y consultas, estudios y evoluciones se iban en cascada. Era el más
+     serio: al 2026-12-18, 113 de las 153 consultas finalizadas estaban en esa situación.
+  3. Un **pedido o certificado emitido** se podía alterar, y uno anulado, "des-anular".
+  4. El **PDF guardado** de un documento se podía pisar con otro archivo.
+  5. Un asistente **sin permiso de finalizar** podía finalizar si creaba la consulta y la
+     finalizaba en el mismo paso. Este era también de la app.
+  6. Quien recibía un **mensaje** podía cambiarle el texto o el remitente.
+- **Migración 051**, aplicada el 2026-12-21 y verificada en el catálogo ese día.
+- **Código:** el guardado de la ruta del PDF pasó al cliente admin; la subida del PDF dejó
+  de pisar; se quitaron los dos PATCH de documentos emitidos, que ninguna pantalla usaba;
+  crear una consulta ya finalizada exige el permiso de finalizar.
+- **Decisión de producto que quedó escrita:** un pedido o certificado emitido **no se
+  corrige**; se anula y se emite otro.
+- **Cómo se probó:** un guion de 44 chequeos que simula médico, asistente y visitante sin
+  sesión. Antes de migrar fallaron exactamente los 29 que la migración corrige; después,
+  según lo corrió Facu, todos bien. A mano en el navegador con el consultorio de prueba; se
+  comprobó además en la base que el pedido y el certificado emitidos después de migrar
+  quedaron con su PDF guardado.
+- Reglas y trampas: **nota técnica 53**. Lo que quedó abierto: `PENDIENTES.md` → Bloque B.
+
 **Pendiente:** ver `PENDIENTES.md` (pulidos finales en tres bloques: Funcional,
 Seguridad, Estético), la **migración de región de Supabase** (⚠ ya hay pacientes reales
 cargados), el bucket **`difusion`** (aún no creado; `documentos` y `estudios`
@@ -1327,17 +1356,18 @@ todos nacieron de encontrar el mismo criterio duplicado y divergido en varios ar
    el mismo error estaba copiado en `schema.sql`. Los dos se corrigieron.
    **Hoy el punto de partida es `supabase/migrations/000_baseline.sql`** — ver la sección
    *Documentación del proyecto*.
-7. **Migraciones nuevas: numerar desde 051.** El historial archivado llega hasta la `047`, y la
+7. **Migraciones nuevas: numerar desde 052.** El historial archivado llega hasta la `047`, y la
    **`048`** (drop de `turnos.color`, aplicada el 2026-08-25) vive suelta en
    `supabase/migrations/`, al lado del baseline. Su
    numeración **no se reinicia ni se renumera**. Una migración nueva va en
    `supabase/migrations/` (al lado del baseline, **no** dentro de `_historico/`) y sigue la
-   cuenta: `051`, `052`… El orden efectivo para un entorno nuevo es `000_baseline.sql` y
+   cuenta: `052`, `053`… El orden efectivo para un entorno nuevo es `000_baseline.sql` y
    después las que se hayan agregado — ⚠ **la 048 NO**: su efecto ya está incorporado al
    baseline, que refleja el estado de producción.
    **La `049` SÍ** (función `estadisticas_consultorio`, aplicada el 2026-12-14): es posterior
    al baseline y el baseline no la incluye. **La `050` también** (RLS y privilegios de
-   `profiles`, aplicada en diciembre de 2026). Un entorno nuevo es baseline + 049 + 050.
+   `profiles`, aplicada en diciembre de 2026). **Y la `051`** (inmutabilidad en la base,
+   aplicada el 2026-12-21). Un entorno nuevo es baseline + 049 + 050 + 051.
 8. **Migración 025 (seguridad):** `verificar_documento` ya **no expone** DNI completo ni
    contenido clínico (devuelve DNI enmascarado, fija `search_path`, y solo `service_role`
    puede ejecutarla); se dropearon dos RLS huérfanas en `consultas` que salteaban los
@@ -2734,3 +2764,45 @@ todos nacieron de encontrar el mismo criterio duplicado y divergido en varios ar
       **del dispositivo** y los formularios trabajan en hora de Argentina. Con el dispositivo
       en otro huso, lo que se toca en la grilla abre el formulario con otra hora. El botón
       creador no tiene el problema. Ver `PENDIENTES.md` → *El turnero en el celular*.
+53. **⚠⚠ LO CERRADO NO SE EDITA NI SE BORRA, Y LO OBLIGA LA BASE. "La app no lo ofrece" no es
+    una protección.** Aprendido con la migración 051 (diciembre de 2026), que cerró seis
+    reglas de conservación que solo respetaba la app. Continúa la nota 51.
+    - **Qué puede hacer hoy un usuario, llame por donde llame:**
+      - *Consulta:* editar solo un **borrador**. Pasarla a finalizada exige el permiso de
+        finalizar; guardarla como borrador, el de crear. Una finalizada no admite cambios.
+      - *Pedido o certificado:* lo único posible es **anularlo**, y solo el médico. La única
+        columna que un usuario puede escribir es `estado`, de emitido a revocado.
+      - *PDF de un documento:* se sube una vez. El bucket `documentos` no tiene política de
+        UPDATE ni de DELETE.
+      - *Mensaje individual recibido:* solo `leido` y `leido_at`.
+      - *Paciente:* no se borra si tiene consultas, estudios, evoluciones, pedidos,
+        certificados o recetas. Lo frena la clave foránea.
+    - ⚠ **Trampa del `WITH CHECK`.** Si una política de UPDATE no lo tiene, Postgres le
+      aplica el `USING` a la fila **nueva**. En `consultas_update` el `USING` exige estado
+      borrador: sin un `WITH CHECK` propio, **finalizar fallaría siempre**. No simplificarlo.
+    - ⚠ **Un borrado en cascada no pasa por la RLS de la tabla hija.** `consultas_delete`
+      ya impedía borrar una finalizada, pero borrar el **paciente** se la llevaba igual. La
+      conservación de una tabla hija se defiende en la clave foránea (RESTRICT), no solo en
+      sus políticas. Al crear una tabla con datos clínicos: RESTRICT hacia `pacientes`.
+    - **Lo que la base le prohíbe al usuario lo escribe el servidor con el cliente admin**,
+      después de sus propios chequeos y con la guarda de consultorio escrita a mano (admin
+      saltea RLS). Es el caso de la ruta del PDF: la escribe `persistirPdfDocumento`
+      filtrando por id y por `firmado_por`.
+    - **Un endpoint que ninguna pantalla usa es superficie de ataque.** Los dos PATCH de
+      documentos emitidos existían sin llamadores y dejaban reescribir un documento firmado.
+      Se quitaron. Antes de dejar un handler "por si acaso", preguntarse qué permite.
+    - **Para sumar una escritura nueva sobre `pedidos`, `certificados` o
+      `mensajes_internos`** hay que ampliar el GRANT por columna en una migración, o hacerla
+      desde el servidor con admin. Sin eso falla con "permission denied".
+    - **`recetas` está fuera:** hoy no se emiten. Cuando se emitan, mismas reglas que pedidos
+      y certificados.
+    - **Orden de despliegue cuando una migración le quita privilegios al código viejo:**
+      primero el código, después la migración. Acá se hizo al revés (para probar en local
+      antes del merge) y se aceptó la ventana: con el código viejo y la 051, un documento
+      emitido no guardaba su PDF, aunque se descargaba regenerado.
+    - **Cómo se probó:** un guion para el SQL Editor con una fila por chequeo. Cada intento
+      corre simulando el rol dentro de un sub-bloque que siempre se revierte, y el resultado
+      sobrevive en una variable de sesión, no en una tabla. Sirve antes y después de migrar:
+      antes, fallan los huecos. Está en el `RESPUESTA.md` de la rama.
+    - **Cambio de comportamiento menor:** anular un documento ya anulado responde "no
+      encontrado" en vez de anularlo otra vez. Solo ocurre con una página vieja abierta.
