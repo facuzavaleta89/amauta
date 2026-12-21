@@ -35,7 +35,8 @@ decidido**: es el punto de partida para cuando se llegue a ese paso.
    - **✅ Métricas del paciente** (2026-12-16): el catálogo de parámetros, la página e
      imprimir. **⬜ Falta:** elegir un período (pedido del 2026-12-16).
    - **✅ Seguridad de `profiles`** (migración 050, diciembre de 2026): cerrados los dos
-     huecos. **⬜ Quedan tres del mismo tipo**, menos graves (Bloque B).
+     huecos. **✅ Inmutabilidad en la base** (migración 051, 2026-12-21): cerrados los tres
+     que quedaban y tres más que aparecieron al relevar (Bloque B).
    - **✅ El turnero en el celular** (2026-12-18, pedido desde el uso real): un toque crea,
      botón "Nuevo turno" y vistas Día / Semana / Mes. Quedan observaciones abiertas más
      abajo en este bloque.
@@ -2614,22 +2615,38 @@ Información Pública**). Hallazgos:
     vinculados tenían solicitud aprobada y no había usuarios nuevos en 30 días. ⚠ No descarta
     un uso pasado que se haya deshecho. La valoración legal de eso, si hiciera falta, es de un
     abogado.
-- **⬜ ABIERTO (relevado el 2026-12-16) — tres casos más del mismo tipo: la app respeta la
-  regla, la base no la obliga.** Los tres requieren ser un usuario **del mismo consultorio**
-  con el permiso correspondiente; por eso son menos graves que los de `profiles`. Vistos al
-  leer las políticas; **no se probaron con una sesión real**.
-  - **⚠⚠ Una consulta FINALIZADA se puede editar por fuera de la app.** `consultas_update` no
-    exige `estado = 'borrador'`. La inmutabilidad de la historia clínica (regla de negocio 1,
-    Ley 26.529) hoy la sostiene solo el endpoint. La migración 038 cerró el **borrado** de
-    finalizadas en la base, pero no la **edición**. Es el primero a cerrar.
-  - **⚠ Quien recibe un mensaje interno puede cambiarle cualquier columna**, no solo marcarlo
-    como leído: asunto, contenido o remitente. Mismo remedio que la 050: UPDATE solo sobre las
-    columnas de lectura.
-  - **⚠ Un pedido o certificado ya emitido se puede alterar**, y uno **anulado** se puede
-    volver a "emitido" (anular es irreversible y solo del médico, regla 5). El PDF guardado no
-    cambia, pero sí lo que muestra la verificación pública.
-  - **Antes de cerrarlos:** relevar qué escribe la app en cada tabla con el cliente de sesión,
-    igual que se hizo para `profiles`, para no romper ningún flujo.
+- **✅ RESUELTO (migración 051, 2026-12-21) — seis casos de "la app respeta la regla, la base
+  no la obliga".** Los tres anotados el 2026-12-16 y tres que aparecieron al relevar el
+  2026-12-18. Todos requerían ser un usuario **del mismo consultorio**. Se vieron leyendo
+  las reglas y el código; nunca se explotaron con una sesión real.
+  - Una **consulta finalizada** se podía editar.
+  - Se podía **borrar un paciente con su historia clínica** en cascada. El más serio.
+  - Un **pedido o certificado emitido** se podía alterar, y uno anulado, volver a emitido.
+  - El **PDF guardado** de un documento se podía pisar.
+  - Un asistente **sin permiso de finalizar** podía crear una consulta ya finalizada.
+  - Quien recibía un **mensaje** podía cambiarle cualquier columna.
+  - Detalle, trampas y cómo se probó: `CLAUDE.md` → nota técnica 53.
+- **⬜ ABIERTO (anotado el 2026-12-18) — lo que la 051 dejó afuera, a propósito.** Ninguno
+  pierde historia clínica cargada en consultas.
+  - **Un paciente que solo tiene turnos se puede borrar desde la base.** Los turnos quedan
+    sin paciente. La regla 9 cuenta los turnos como actuación, pero solo lo frena el conteo
+    del endpoint.
+  - **La tabla vieja `historia_clinica` sigue en cascada.** Es el modelo anterior, dormido.
+    Tenía 9 filas al 2026-12-18, 4 de ellas de pacientes sin consultas; **no se miró si
+    tienen contenido**. Antes de darla de baja hay que mirarlo.
+  - **Un estudio subido lo puede borrar el médico**, y la base también le deja borrar el
+    archivo. Es una decisión anterior, no un hueco, pero conviene revisarla con el mismo
+    criterio de conservación.
+  - **Sobre un borrador de consulta** un usuario con permiso puede cambiar por API directa
+    columnas que la app no toca (a qué paciente pertenece, quién lo creó). Limitarlo por
+    columna obligaría a ampliar el GRANT cada vez que se agregue un parámetro clínico; se
+    decidió no hacerlo ahora. Revisarlo en la generalización.
+  - **`recetas`:** cuando se emitan, mismas reglas que pedidos y certificados.
+  - **Un comentario del código quedó falso:** en el DELETE de pacientes dice que su conteo
+    es "la única barrera real". Desde la 051 la clave foránea es la segunda. Corregirlo en
+    la próxima rama que pase por ese archivo.
+  - **Si dos personas actúan a la vez** (una carga una consulta mientras otra borra al
+    paciente), ahora la base lo frena, pero la app responde un error genérico.
 - **⬜ ENDURECIMIENTO GENERAL (anotado el 2026-12-16) — privilegios por defecto del esquema.**
   `anon` y `authenticated` reciben **todos** los privilegios sobre cada tabla nueva, incluido
   TRUNCATE, que no pasa por RLS. Hoy no es alcanzable (la API no lo expone), pero conviene
