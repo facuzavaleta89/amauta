@@ -13,6 +13,7 @@
 // ============================================================
 
 import type { Consulta } from './consulta'
+import type { RangoDias } from './periodo'
 // ⚠ Import de tipo desde `lib/`: las fórmulas son parte del catálogo, y sus ids (que
 // nombran parámetros concretos) no se escriben fuera de `lib/parametros/`.
 import type { FormulaParametro } from '@/lib/parametros/calculos'
@@ -106,7 +107,10 @@ export interface MetricaDef {
 }
 
 export interface MetricaConDatos extends MetricaDef {
-  /** Mediciones con al menos un valor de alguna de sus series. */
+  /**
+   * Mediciones con al menos un valor de alguna de sus series, entre las que se contaron
+   * (todo el historial o solo las del período). Puede ser 0 en el conteo de un período.
+   */
   registros: number
 }
 
@@ -114,3 +118,13 @@ export interface GrupoMetricas {
   modulo: Pick<ModuloParametros, 'id' | 'etiqueta'>
   metricas: MetricaConDatos[]
 }
+
+/**
+ * Período resuelto de Métricas del paciente (lo arma `resolverPeriodoMetricas`, en
+ * `lib/parametros/periodo.ts`). `rango` es `null` solo en "Todo el historial": sin
+ * filtro, ni siquiera hacia adelante.
+ */
+export type PeriodoMetricas =
+  | { tipo: 'todo'; clave: 'todo'; rango: null }
+  | { tipo: 'preajuste'; clave: string; rango: RangoDias }
+  | { tipo: 'personalizado'; clave: 'personalizado'; rango: RangoDias }

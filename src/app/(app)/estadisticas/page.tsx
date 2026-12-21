@@ -7,11 +7,8 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { EstadisticasAcciones } from '@/components/estadisticas/estadisticas-acciones'
 import { EstadisticasContenido } from '@/components/estadisticas/estadisticas-contenido'
 import { PeriodoSelector } from '@/components/estadisticas/periodo-selector'
-import {
-  describirRango,
-  resolverPeriodo,
-  type SearchParamsEstadisticas,
-} from '@/lib/estadisticas/periodo'
+import { resolverPeriodo, type SearchParamsEstadisticas } from '@/lib/estadisticas/periodo'
+import { describirRango } from '@/lib/utils/dias-calendario'
 import { formatFechaAR } from '@/lib/utils/format-date'
 
 export const metadata: Metadata = {

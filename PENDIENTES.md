@@ -32,8 +32,8 @@ decidido**: es el punto de partida para cuando se llegue a ese paso.
 2. **🔶 Secciones nuevas — EN CURSO.**
    - **✅ Estadísticas — COMPLETA** (2026-12-14 y 2026-12-15, migración 049): la sección,
      "Personalizar" e imprimir.
-   - **✅ Métricas del paciente** (2026-12-16): el catálogo de parámetros, la página e
-     imprimir. **⬜ Falta:** elegir un período (pedido del 2026-12-16).
+   - **✅ Métricas del paciente — COMPLETA** (2026-12-16 y 2026-12-21): el catálogo de
+     parámetros, la página, imprimir y elegir un período.
    - **✅ Seguridad de `profiles`** (migración 050, diciembre de 2026): cerrados los dos
      huecos. **✅ Inmutabilidad en la base** (migración 051, 2026-12-21): cerrados los tres
      que quedaban y tres más que aparecieron al relevar (Bloque B).
@@ -123,17 +123,29 @@ exactas de cada número están en `CLAUDE.md` → regla de negocio 16.
   técnica 50 y regla de negocio 17.
 - **✅ Rama 2 — imprimir Métricas** (`feat/metricas-imprimir`, 2026-12-16, sin migración).
   Imprime la métrica elegida, con su tabla completa aunque ocupe varias hojas.
-- **⬜ PEDIDO (2026-12-16) — elegir un período en Métricas**, como en Estadísticas. Acordado:
-  - **Períodos:** últimos 3 meses, últimos 6 meses, último año, todo el historial (por
-    defecto) y personalizado. ⚠ No son los de Estadísticas a propósito: un paciente tiene una
-    consulta por mes o menos, y "este mes" mostraría un punto o ninguno.
-  - El gráfico y la tabla muestran solo los registros del rango. El resumen compara contra el
-    primer registro **del período**.
-  - El selector cuenta los registros del período. Si la métrica elegida no tiene datos en ese
-    rango, se avisa; no se salta sola a otra.
-  - Al imprimir, el período sale escrito.
-  - La resolución de fechas y el formulario de "Personalizado" (con "Aplicar") se comparten
-    con Estadísticas en vez de duplicarse.
+- **✅ Rama 3 — elegir un período** (`feat/metricas-periodos`, 2026-12-21, sin migración).
+  Pedido del 2026-12-16. Último mes, Últimos 3 meses, Últimos 6 meses, Último año, Todo el
+  historial (por defecto) y Personalizado con Desde y Hasta. Definición: `CLAUDE.md` →
+  regla de negocio 17 y nota técnica 54.
+  - Respecto de lo acordado el 16 se sumó "Último mes" y los preajustes pasaron a ser una
+    lista de datos, las dos cosas pensando en la generalización: una profesión que ve al
+    paciente cada semana necesita períodos más cortos que una de seguimiento crónico.
+- **⬜ PARA LA GENERALIZACIÓN — preajustes de período por profesión.** Hoy hay una sola
+  lista, constante. Cuando haya módulos por especialidad, decidir dónde vive la de cada una
+  (junto al catálogo de parámetros es lo natural) y si hacen falta períodos en semanas: hoy
+  un preajuste solo se expresa en meses enteros.
+- **⬜ A SABER — dos "Últimos 3 meses" distintos.** En Métricas son meses de calendario; en
+  Estadísticas, 90 días. Es a propósito (nota técnica 54), pero puede confundir a quien
+  compare las dos pantallas. Si molesta, la salida es renombrar el de Estadísticas a
+  "Últimos 90 días", no cambiar la cuenta.
+- **⬜ MENOR — "Ver todo el historial" no muestra "Actualizando…".** Es un enlace fuera de
+  la barra de filtros. En una conexión lenta el clic parece no hacer nada un instante.
+- **⬜ A OBSERVAR — una métrica sin registros en el período figura con "(0)"** en el
+  selector. Se revisó el 2026-12-21 y se dejó así.
+- **⬜ LÍMITE CONOCIDO — más de 1.000 consultas finalizadas de un paciente.** Se perderían
+  las más recientes, en silencio, y un período corto quedaría vacío. Es anterior a esta
+  rama y hoy es irreal (el máximo era 25 al 2026-12-21). Si se llega a un caso así, pedir
+  las consultas de la más nueva a la más vieja, o paginar.
 - **⬜ POSIBLE — un informe con todas las métricas del paciente en una sola impresión.** Hoy
   se imprime la métrica elegida. No se pidió; se anota porque es la pregunta que sigue.
 - **⬜ A SABER — en Estadísticas, la línea impresa usa el nombre de quien imprime**, que hoy es

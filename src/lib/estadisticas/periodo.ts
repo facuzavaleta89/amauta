@@ -1,25 +1,33 @@
 import { z } from 'zod'
-import { formatFechaAR, hoyAR, parseFechaHoraAR } from '@/lib/utils/format-date'
-import type { Granularidad, PeriodoClave } from '@/types'
+import { hoyAR } from '@/lib/utils/format-date'
+import {
+  ETIQUETA_TODO_EL_HISTORIAL,
+  FECHA_MINIMA_PERSONALIZADO,
+  diasEntre,
+  esDiaValido,
+  inicioDeMes,
+  medianocheAR,
+  mesesQueToca,
+  rangoDias,
+  sumarDias,
+} from '@/lib/utils/dias-calendario'
+import { primerParametro, type ParametrosUrl } from '@/lib/validations/shared'
+import type { Granularidad, PeriodoClave, RangoDias } from '@/types'
 
 /**
  * Período de la sección /estadisticas: de los parámetros de la URL a los INSTANTES que
  * recibe la RPC `estadisticas_consultorio`.
  *
  * Helper PURO: sin I/O, sin `Date` del runtime para derivar días. Se usa desde el Server
- * Component de la página.
- *
- * ⚠ Dos representaciones, y no se mezclan:
- *  · **Días de calendario** (`"YYYY-MM-DD"`): lo que ve y elige el usuario. La aritmética
- *    de días (sumar, restar, contar) se hace con `Date.UTC` y getters `getUTC*`, que tratan
- *    el día como un número de calendario y NO dependen de la zona del runtime. Nunca
- *    `getMonth()` / `setDate()`, que leen la zona del runtime (UTC en Vercel).
- *  · **Instantes** (ISO con offset): lo que se manda a la base. Se construyen SIEMPRE con
- *    `parseFechaHoraAR(`${dia}T00:00`)`, o sea la medianoche AR del día (nota técnica 41:
- *    un string de día sin offset contra un `timestamptz` lo interpretaría Postgres en UTC).
+ * Component de la página. La aritmética de días de calendario, el piso de fechas, el paso
+ * a instantes y los textos de un rango viven en `lib/utils/dias-calendario.ts`, que
+ * comparte con Métricas del paciente.
  *
  * Todos los rangos son SEMIABIERTOS: `hasta` es la medianoche AR del día SIGUIENTE al
  * último día incluido.
+ *
+ * ⚠ "Últimos 3 meses" son 90 días, NO tres meses de calendario (a diferencia de Métricas):
+ * acá el período se compara con el anterior de igual largo.
  */
 
 export const PERIODOS = [
@@ -38,7 +46,7 @@ export const PERIODO_LABELS: Record<PeriodoClave, string> = {
   'mes-pasado': 'Mes pasado',
   '3-meses': 'Últimos 3 meses',
   'este-anio': 'Este año',
-  todo: 'Todo el historial',
+  todo: ETIQUETA_TODO_EL_HISTORIAL,
   personalizado: 'Personalizado',
 }
 
@@ -53,61 +61,6 @@ export const GRANULARIDAD_LABELS: Record<Granularidad, string> = {
 /** Tope de intervalos de la RPC (ver migración 049). */
 const MAX_INTERVALOS = 400
 
-/**
- * Primer día que acepta un período personalizado. Es el espejo de `v_piso` de la
- * migración 049 (2000-01-01), el piso con que la RPC busca el inicio de "todo el
- * historial": hay al menos un turno con fecha corrupta en el año 0006, y nada anterior a
- * 2000 es un dato real del consultorio. Un personalizado que empieza antes cae al default.
- *
- * Además corta el caso del tipeo: un `<input type="date">` emite fechas intermedias
- * válidas mientras se escribe el año (0002, 0020, 0202…).
- */
-export const FECHA_MINIMA_PERSONALIZADO = '2000-01-01'
-
-const MS_POR_DIA = 24 * 60 * 60 * 1000
-
-// ── Aritmética de días de calendario ──────────────────────────────────────────
-
-const pad = (n: number, largo = 2) => String(n).padStart(largo, '0')
-
-function diaAMs(dia: string): number {
-  const [y, m, d] = dia.split('-').map(Number)
-  return Date.UTC(y, m - 1, d)
-}
-
-function msADia(ms: number): string {
-  const d = new Date(ms)
-  return `${pad(d.getUTCFullYear(), 4)}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`
-}
-
-function sumarDias(dia: string, n: number): string {
-  return msADia(diaAMs(dia) + n * MS_POR_DIA)
-}
-
-function diasEntre(desde: string, hastaExclusivo: string): number {
-  return Math.round((diaAMs(hastaExclusivo) - diaAMs(desde)) / MS_POR_DIA)
-}
-
-/** Primer día del mes que está `n` meses después (o antes, si `n < 0`) del mes de `dia`. */
-function inicioDeMes(dia: string, n = 0): string {
-  const [y, m] = dia.split('-').map(Number)
-  const indice = y * 12 + (m - 1) + n
-  return `${pad(Math.floor(indice / 12), 4)}-${pad((indice % 12) + 1)}-01`
-}
-
-function mesesQueToca(desde: string, hastaInclusivo: string): number {
-  const [yd, md] = desde.split('-').map(Number)
-  const [yh, mh] = hastaInclusivo.split('-').map(Number)
-  return (yh - yd) * 12 + (mh - md) + 1
-}
-
-/** `"YYYY-MM-DD"` que además es un día real (descarta `2026-02-31`). */
-function esDiaValido(valor: string): boolean {
-  return /^\d{4}-\d{2}-\d{2}$/.test(valor) && msADia(diaAMs(valor)) === valor
-}
-
-const instanteAR = (dia: string) => parseFechaHoraAR(`${dia}T00:00`).toISOString()
-
 // ── Parámetros de la URL ──────────────────────────────────────────────────────
 
 const diaSchema = z.string().refine(esDiaValido)
@@ -120,22 +73,9 @@ const paramsSchema = z.object({
   grano: z.enum(GRANULARIDADES).optional().catch(undefined),
 })
 
-export type SearchParamsEstadisticas = Record<string, string | string[] | undefined>
-
-const primero = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v)
+export type SearchParamsEstadisticas = ParametrosUrl
 
 // ── Resultado ─────────────────────────────────────────────────────────────────
-
-export interface RangoPeriodo {
-  /** Primer día incluido (calendario AR). */
-  desdeDia: string
-  /** Último día incluido (calendario AR). */
-  hastaDia: string
-  /** Medianoche AR de `desdeDia` (ISO con offset). */
-  desde: string
-  /** Medianoche AR del día siguiente a `hastaDia` (exclusivo). */
-  hasta: string
-}
 
 export interface PeriodoResuelto {
   clave: PeriodoClave
@@ -147,7 +87,7 @@ export interface PeriodoResuelto {
   granularidad: Granularidad
   granularidadesPermitidas: Granularidad[]
   /** Período inmediatamente anterior para comparar; `null` en `'todo'`. */
-  anterior: RangoPeriodo | null
+  anterior: RangoDias | null
 }
 
 function granularidadesPermitidas(dias: number | null): Granularidad[] {
@@ -166,15 +106,6 @@ function granularidadPorDefecto(dias: number | null): Granularidad {
   return 'mes'
 }
 
-function rango(desdeDia: string, hastaExclusivoDia: string): RangoPeriodo {
-  return {
-    desdeDia,
-    hastaDia: sumarDias(hastaExclusivoDia, -1),
-    desde: instanteAR(desdeDia),
-    hasta: instanteAR(hastaExclusivoDia),
-  }
-}
-
 /**
  * Traduce los parámetros de la URL al período efectivo.
  *
@@ -187,16 +118,16 @@ export function resolverPeriodo(
   hoy: string = hoyAR()
 ): PeriodoResuelto {
   const p = paramsSchema.parse({
-    periodo: primero(params.periodo),
-    desde: primero(params.desde),
-    hasta: primero(params.hasta),
-    grano: primero(params.grano),
+    periodo: primerParametro(params.periodo),
+    desde: primerParametro(params.desde),
+    hasta: primerParametro(params.hasta),
+    grano: primerParametro(params.grano),
   })
 
   const manana = sumarDias(hoy, 1)
   let clave: PeriodoClave = p.periodo
-  let actual: RangoPeriodo | null = null
-  let anterior: RangoPeriodo | null = null
+  let actual: RangoDias | null = null
+  let anterior: RangoDias | null = null
 
   if (clave === 'personalizado') {
     // Días inclusivos. Si faltan, vienen al revés, empiezan antes del piso o el rango
@@ -210,8 +141,8 @@ export function resolverPeriodo(
     ) {
       const hastaExcl = sumarDias(p.hasta, 1)
       const largo = diasEntre(p.desde, hastaExcl)
-      actual = rango(p.desde, hastaExcl)
-      anterior = rango(sumarDias(p.desde, -largo), p.desde)
+      actual = rangoDias(p.desde, hastaExcl)
+      anterior = rangoDias(sumarDias(p.desde, -largo), p.desde)
     } else {
       clave = PERIODO_DEFAULT
     }
@@ -220,28 +151,28 @@ export function resolverPeriodo(
   switch (clave) {
     case 'este-mes': {
       const inicio = inicioDeMes(hoy)
-      actual = rango(inicio, inicioDeMes(hoy, 1))
-      anterior = rango(inicioDeMes(hoy, -1), inicio)
+      actual = rangoDias(inicio, inicioDeMes(hoy, 1))
+      anterior = rangoDias(inicioDeMes(hoy, -1), inicio)
       break
     }
     case 'mes-pasado': {
       const inicio = inicioDeMes(hoy, -1)
-      actual = rango(inicio, inicioDeMes(hoy))
-      anterior = rango(inicioDeMes(hoy, -2), inicio)
+      actual = rangoDias(inicio, inicioDeMes(hoy))
+      anterior = rangoDias(inicioDeMes(hoy, -2), inicio)
       break
     }
     case '3-meses': {
       // Hoy y los 89 días anteriores: 90 días.
       const inicio = sumarDias(hoy, -89)
-      actual = rango(inicio, manana)
-      anterior = rango(sumarDias(inicio, -90), inicio)
+      actual = rangoDias(inicio, manana)
+      anterior = rangoDias(sumarDias(inicio, -90), inicio)
       break
     }
     case 'este-anio': {
-      const anio = Number(hoy.slice(0, 4))
-      const inicio = `${pad(anio, 4)}-01-01`
-      actual = rango(inicio, `${pad(anio + 1, 4)}-01-01`)
-      anterior = rango(`${pad(anio - 1, 4)}-01-01`, inicio)
+      // 1 de enero de este año: el inicio del mes de hoy, menos los meses ya corridos.
+      const inicio = inicioDeMes(hoy, -(Number(hoy.slice(5, 7)) - 1))
+      actual = rangoDias(inicio, inicioDeMes(inicio, 12))
+      anterior = rangoDias(inicioDeMes(inicio, -12), inicio)
       break
     }
     case 'todo':
@@ -261,7 +192,7 @@ export function resolverPeriodo(
       desdeDia: null,
       hastaDia: hoy,
       desde: null,
-      hasta: instanteAR(manana),
+      hasta: medianocheAR(manana),
       granularidad,
       granularidadesPermitidas: permitidas,
       anterior: null,
@@ -278,20 +209,4 @@ export function resolverPeriodo(
     granularidadesPermitidas: permitidas,
     anterior,
   }
-}
-
-// ── Textos ────────────────────────────────────────────────────────────────────
-
-/**
- * Un día de calendario en texto largo. ⚠ Se ancla al MEDIODÍA AR antes de formatear:
- * `new Date('2026-12-01')` es medianoche UTC, que en AR todavía es el 30 de noviembre.
- */
-export function diaLargo(dia: string): string {
-  return formatFechaAR(parseFechaHoraAR(`${dia}T12:00`), "d 'de' MMMM 'de' yyyy")
-}
-
-/** "1 de diciembre de 2026 – 31 de diciembre de 2026", o "Todo el historial". */
-export function describirRango(desdeDia: string | null, hastaDia: string): string {
-  if (desdeDia === null) return PERIODO_LABELS.todo
-  return `${diaLargo(desdeDia)} – ${diaLargo(hastaDia)}`
 }

@@ -524,12 +524,25 @@ Subpágina de la ficha (2026-12-16), de tipo detalle: ancho acotado y alineada a
 Qué muestra y qué no: `CLAUDE.md` → regla de negocio 17.
 
 **Orden de la página:** encabezado (con volver a la ficha y un botón a la historia clínica) →
-selector de métrica → una card con el resumen y el gráfico → una card con la tabla de
+barra de filtros → una card con el resumen y el gráfico → una card con la tabla de
 registros.
 
-- **Selector:** una lista desplegable agrupada por módulo, con el nombre del módulo como
-  encabezado de grupo y la cantidad de registros al lado de cada métrica, por ejemplo
-  "Peso (5)". **Solo lista lo que ese paciente tiene cargado.**
+- **Barra de filtros** (desde el 2026-12-21), en una sola fila que baja de renglón si no
+  entra: el selector de métrica, el selector de período y, a su derecha, el rango elegido
+  en texto corto y secundario ("21 sep 2026 – 21 dic 2026"). En "Todo el historial" ese
+  texto no aparece.
+  - Con **Personalizado** se suman, entre el selector y el texto, los campos Desde y Hasta
+    y el botón "Aplicar": el mismo control que en Estadísticas.
+  - Mientras carga, toda la barra se deshabilita y hay un solo "Actualizando…"; el texto
+    del rango se oculta, porque sería el del período anterior.
+- **Selector de métrica:** una lista desplegable agrupada por módulo, con el nombre del
+  módulo como encabezado de grupo y la cantidad de registros al lado de cada métrica, por
+  ejemplo "Peso (5)". **Solo lista lo que ese paciente tiene cargado**, en todo su
+  historial; la cantidad es la del período elegido y puede ser "(0)".
+- **Métrica sin registros en el período:** la card de la métrica conserva su título y, en
+  lugar del resumen y el gráfico, lleva un texto secundario que dice cuántos registros hay
+  en todo el historial y un botón de contorno chico, "Ver todo el historial". La card de
+  registros no se dibuja.
 - **Resumen, arriba del gráfico:** por cada serie, el último valor con su fecha y, si hay dos
   o más, el cambio desde el primero con signo ("−2,6 kg desde el 2 sep 2026"). Si el cambio
   redondea a cero, dice "Sin cambios desde el …".
@@ -546,7 +559,9 @@ registros.
   - leyenda propia debajo solo cuando hay dos series;
   - el detalle al pasar el mouse muestra la fecha completa y cada valor con su unidad.
 - **Con un solo registro:** no se dibuja el gráfico. Van el resumen, la tabla y un aviso en
-  caja (borde, fondo tenue, texto secundario chico).
+  caja (borde, fondo tenue, texto secundario chico). Con un período elegido, el aviso aclara
+  que hacen falta dos registros **en el período**, y el resumen dice "último registro del
+  período".
 - **Tabla de registros:** de la consulta más reciente a la más vieja; una columna por serie,
   con la unidad en el encabezado; una raya donde falta el valor.
 - **Números:** coma decimal y los decimales que declara cada parámetro. El signo de
@@ -561,13 +576,16 @@ Desde el 2026-12-16, con el mismo mecanismo que Estadísticas (`CLAUDE.md` → n
 | Sale | No sale |
 |---|---|
 | Título y "Evolución de" con el nombre del paciente | Menú lateral, barra superior y breadcrumb |
-| Una línea con el titular del consultorio y "Impreso el dd/mm/aaaa" | El selector de métrica |
+| Una línea con el titular del consultorio, **el período** y "Impreso el dd/mm/aaaa" | La barra de filtros |
 | La métrica **elegida**: resumen, gráfico y leyenda | Los botones "Historia clínica" e "Imprimir" |
 | La tabla de registros completa | Las demás métricas |
 
 - **La tabla puede ocupar varias hojas:** es la única card que se parte. Las filas no se
   cortan y el encabezado de la tabla se repite en cada hoja.
 - **Con un solo registro:** salen el dato, el aviso y la tabla, sin gráfico.
+- **El período sale con las fechas completas** ("Período: 21 de septiembre de 2026 – 21 de
+  diciembre de 2026"), o "Todo el historial". Sale solo lo del período.
+- **Con el aviso de "sin registros en el período":** sale el texto y no el botón.
 
 Los estilos de ejes, del detalle al pasar el mouse y de la leyenda son **los mismos que en
 Estadísticas**: salen de un único archivo compartido. Un cambio ahí afecta a los dos gráficos.

@@ -1,6 +1,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { describirRango, type PeriodoResuelto } from '@/lib/estadisticas/periodo'
+import type { PeriodoResuelto } from '@/lib/estadisticas/periodo'
+import { describirRango } from '@/lib/utils/dias-calendario'
 import { estadisticasConsultorioSchema } from '@/lib/validations/estadisticas.schema'
 import type { EstadisticasConsultorio, Granularidad } from '@/types'
 import { BloqueVisible, SinBloquesVisibles } from './bloque-visible'

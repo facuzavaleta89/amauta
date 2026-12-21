@@ -43,10 +43,9 @@ ver `PENDIENTES.md`).
 > solo lectura y que las migraciones las corre una persona en el SQL Editor.
 >
 > **Hoja de ruta vigente (diciembre de 2026):** 1) estética y funciones chicas —✅ hecho—,
-> 2) secciones nuevas —✅ Estadísticas; ✅ Métricas del paciente (falta sumarle períodos);
+> 2) secciones nuevas —✅ Estadísticas; ✅ Métricas del paciente, con períodos;
 > ✅ cerrados los dos huecos de `profiles` (migración 050); ✅ el turnero en el celular;
-> ✅ la base obliga la conservación de lo cerrado (migración 051); falta sumarle períodos a
-> Métricas; después Contabilidad—, 3) generalización a otras profesiones de la salud. El detalle está en
+> ✅ la base obliga la conservación de lo cerrado (migración 051); sigue Contabilidad—, 3) generalización a otras profesiones de la salud. El detalle está en
 > `PENDIENTES.md` → *Hoja de ruta*.
 
 ---
@@ -113,8 +112,12 @@ Node LTS 20+. Tailwind v4 se configura en `src/app/globals.css` con `@theme`
                        bloques.ts (ids y etiquetas de los bloques de la página)
     /parametros      → ⚠ el CATÁLOGO de parámetros clínicos y lo único que los nombra
                        (regla 17, nota 50): catalogo.ts · calculos.ts · mediciones.ts ·
-                       metricas.ts · formato.ts
-    /pdf /email /whatsapp /validations (schemas Zod) /utils · rate-limit.ts
+                       metricas.ts · formato.ts · periodo.ts y preajustes.ts (períodos de
+                       Métricas, nota 54)
+    /utils           → format-date.ts (zona AR: formateo y conversión, notas 18 y 41) ·
+                       dias-calendario.ts (aritmética de días y rangos, nota 54) · cn.ts ·
+                       verificar-permiso.ts
+    /pdf /email /whatsapp /validations (schemas Zod) · rate-limit.ts
   /types             → tipos por dominio + index.ts (barrel). Ver sección Tipos.
   proxy.ts           → middleware de Next (⚠ NO crear middleware.ts, ver nota 8)
 ```
@@ -613,8 +616,24 @@ cliente de **sesión** — ver regla de negocio 16 y nota técnica 46.
       gráfico y su tabla—, con el nombre del paciente, el del **titular del consultorio** y la
       fecha. ⚠ El profesional que figura es el titular, no quien imprime: puede imprimir un
       asistente. Un informe con todas las métricas juntas es otra función; no existe.
-    - **Fuera por ahora:** la medicación y los "campos extra" (son texto libre), y elegir un
-      **período** (pedido el 2026-12-16; ver `PENDIENTES.md`).
+    - **Período** (desde el 2026-12-21): Último mes, Últimos 3 meses, Últimos 6 meses, Último
+      año, **Todo el historial** (el que viene por defecto) y Personalizado, con Desde y Hasta.
+      - Los cuatro primeros van **desde el mismo día de hace N meses de calendario** hasta
+        hoy, los dos inclusive. Con hoy 21/12/2026, "Últimos 3 meses" arranca el 21/09/2026.
+        Si ese día no existe en el mes de destino, vale el último día de ese mes.
+        ⚠ **No es lo mismo que "Últimos 3 meses" de Estadísticas**, que son 90 días (regla 16):
+        allá el período se compara con el anterior de igual largo.
+      - El período filtra el **resumen, el gráfico y la tabla**. El "cambio desde" se mide
+        contra el primer registro **del período**.
+      - **La lista de métricas no cambia con el período:** son siempre las que el paciente
+        tiene en todo su historial; lo que cambia es la cantidad que se muestra al lado.
+      - **Si la métrica elegida no tiene registros en el período, no se salta a otra:** se
+        avisa cuántos hay en total y se ofrece ver todo el historial.
+      - **Cambiar de período conserva la métrica, y al revés.**
+      - "Todo el historial" no filtra nada, tampoco hacia adelante.
+      - ⚠ **Los cuatro primeros son una lista de datos, no reglas fijas** (nota técnica 54):
+        cuando cada profesión tenga los suyos, se cambia la lista.
+    - **Fuera por ahora:** la medicación y los "campos extra" (son texto libre).
     - ⚠ **Va a nacer casi vacía.** Al 2026-12-16 ningún paciente del consultorio real tiene
       dos consultas con valores cargados. Sirve en la medida en que se carguen.
     - Cómo se ve: `DESIGN.md` → *Métricas del paciente*.
@@ -1190,6 +1209,23 @@ la hoja de ruta de diciembre (`PENDIENTES.md` → *Hoja de ruta*). ⚠ **Ninguna
   quedaron con su PDF guardado.
 - Reglas y trampas: **nota técnica 53**. Lo que quedó abierto: `PENDIENTES.md` → Bloque B.
 
+**MÉTRICAS — rama 3, períodos, SIN migración** (2026-12-21). Pedido del 2026-12-16.
+- **`feat/metricas-periodos`.** Elegir un período en `/pacientes/[id]/metricas`: cuatro
+  preajustes en meses de calendario, todo el historial y un rango con Desde y Hasta. La
+  definición está en la **regla de negocio 17**.
+- **Una sola barra de filtros** (`metricas-filtros.tsx`) reemplazó al selector de métrica:
+  métrica, período y, en Personalizado, los dos campos; una sola transición.
+- **Se extrajo lo compartido con Estadísticas**, en vez de copiarlo: la aritmética de días
+  (`lib/utils/dias-calendario.ts`) y los dos campos con "Aplicar"
+  (`components/shared/rango-personalizado.tsx`). **Estadísticas no cambió de
+  comportamiento:** el cálculo de períodos viejo y el nuevo se compararon en dos grillas
+  independientes (107.268 y 200.720 combinaciones), sin diferencias.
+- **Pensado para la generalización:** los preajustes son datos y la lógica los recibe por
+  argumento, como el catálogo. Nada en la rama sabe de qué profesión se trata.
+- La consulta a la base no cambió: se traen todas las consultas finalizadas del paciente y
+  se filtra en memoria.
+- Reglas y trampas: **nota técnica 54**. Lo visual: `DESIGN.md` → *Métricas del paciente*.
+
 **Pendiente:** ver `PENDIENTES.md` (pulidos finales en tres bloques: Funcional,
 Seguridad, Estético), la **migración de región de Supabase** (⚠ ya hay pacientes reales
 cargados), el bucket **`difusion`** (aún no creado; `documentos` y `estudios`
@@ -1277,6 +1313,7 @@ organización** (no consolidar en un archivo, no crear uno por entidad).
 | `nota.ts` | `Nota` (+`Insert`/`Update`) |
 | `parametros.ts` | Tipos **genéricos** del catálogo y de las métricas: `ParametroDef`, `OrigenParametro`, `ModuloParametros`, `MetricaCompuestaDef`, `CatalogoParametros`, `RangoCarga`, `Medicion`, `MetricaDef`. ⚠ `clave` y `modulo` son `string` y **no** uniones de literales, a propósito: tienen que aceptar parámetros que todavía no existen en el código. Los literales viven en el catálogo concreto (nota 50) |
 | `estadisticas.ts` | `EstadisticasConsultorio` (⚠ la forma del **`jsonb`** que devuelve la RPC, **no** una fila de tabla), `EstadisticasPorEstado`, `EstadisticasIntervalo`, `Granularidad`, `PeriodoClave`. Se valida en el servidor con `estadisticasConsultorioSchema` (`lib/validations/estadisticas.schema.ts`), que está anotado con el tipo: si uno cambia y el otro no, deja de compilar |
+| `periodo.ts` | Lo que comparten los períodos de Estadísticas y de Métricas: `RangoDias` (un rango de días con sus dos instantes; antes `RangoPeriodo`, privado de Estadísticas) y `PreajustePeriodo` (clave, etiqueta y meses). `PeriodoMetricas` vive en `parametros.ts`, porque es de Métricas |
 | `index.ts` | **barrel** — solo `export *`, sin declaraciones propias |
 
 **Trampas al buscar:** el nombre del archivo **no siempre coincide** con la entidad —`Certificado`,
@@ -1317,7 +1354,12 @@ todos nacieron de encontrar el mismo criterio duplicado y divergido en varios ar
 | `buscarSolapamientos` | `src/lib/agenda/solapamiento.ts` | Criterio ÚNICO de "franja ocupada" de la agenda. Ver **nota técnica 23** |
 | **`OCUPA_LA_FRANJA`**, **`estadoOcupaFranja`** | `src/lib/agenda/estados.ts` | Qué estados de turno ocupan la franja. Módulo **NEUTRO** (sin imports de servidor ni de íconos) porque lo consumen las dos puntas: `solapamiento.ts`, el PATCH del turnero, `constants/turno-estados.ts` y el modal. `Record` exhaustivo: un estado nuevo no compila hasta clasificarlo. Ver **nota técnica 23** |
 | **`ESTADO_STYLES`**, **`ESTADOS`**, **`estadoStyle`** | `src/constants/turno-estados.ts` | Fuente ÚNICA de etiqueta, ícono, `mostrarEnCalendario` y `apagado` de cada estado de turno. La usan el calendario, el selector y las acciones rápidas del modal, y el dashboard. ⚠ `apagado` **se deriva** de `OCUPA_LA_FRANJA`, no se escribe a mano. Ver **regla de negocio 15** |
-| **`resolverPeriodo`**, `describirRango`, `diaLargo` | `src/lib/estadisticas/periodo.ts` | De los parámetros de la URL de `/estadisticas` a los **instantes** que recibe la RPC. Puro, sin I/O: recibe "hoy" como parámetro para poder probarlo. La aritmética de días va con `Date.UTC` (no depende de la zona del runtime) y los límites con `parseFechaHoraAR`. Acá vive `FECHA_MINIMA_PERSONALIZADO`, que va **atada** a `v_piso` de la 049 (nota 47). Ver **regla de negocio 16** |
+| **`resolverPeriodo`** | `src/lib/estadisticas/periodo.ts` | De los parámetros de la URL de `/estadisticas` a los **instantes** que recibe la RPC. Puro, sin I/O: recibe "hoy" como parámetro para poder probarlo. Desde el 2026-12-21 la aritmética y los textos los toma de `dias-calendario.ts`. Ver **regla de negocio 16** |
+| `sumarDias`, `diasEntre`, `inicioDeMes`, `restarMeses`, `esDiaValido`, `medianocheAR`, `rangoDias`, `diaLargo`, `describirRango`, `describirRangoCorto`, **`FECHA_MINIMA_PERSONALIZADO`** | `src/lib/utils/dias-calendario.ts` | Días de **calendario argentino** y rangos de días. Neutro y puro; lo comparten Estadísticas y Métricas. La aritmética va con `Date.UTC` (no depende de la zona del runtime); los instantes y los textos salen de `format-date.ts`. `restarMeses` resta meses de calendario y ajusta al último día del mes. ⚠ `FECHA_MINIMA_PERSONALIZADO` va **atada** a `v_piso` de la 049 (nota 47). Ver **nota técnica 54** |
+| **`resolverPeriodoMetricas`**, `filtrarPorRango`, `rangoVisible`, `preajustesValidos` | `src/lib/parametros/periodo.ts` | De la URL de Métricas al rango de días, y el filtro de mediciones por ese rango. **Recibe la lista de preajustes por argumento**, no la importa. Ver **regla 17** y **nota 54** |
+| **`PREAJUSTES_PERIODO`** | `src/lib/parametros/preajustes.ts` | Los "últimos N meses" que ofrece Métricas, como **datos**. Solo la página decide qué lista se pasa |
+| `RangoPersonalizado` | `src/components/shared/rango-personalizado.tsx` | Los campos Desde y Hasta con el botón "Aplicar". ⚠ No navega al tipear (nota 47). Lo usan Estadísticas y Métricas |
+| `ParametrosUrl`, `primerParametro` | `src/lib/validations/shared.ts` | El tipo de los parámetros de la URL de una página y el primer valor de uno repetido |
 | **`ausentismo`**, `conteoAusentismo`, `reatencion`, `resultadosTurnos`, `formatPorcentaje` | `src/lib/estadisticas/metricas.ts` | Cocientes y filas que muestra `/estadisticas`, derivados de los conteos crudos de la RPC. El porcentaje y el texto de la tarjeta de ausentismo salen del **mismo** numerador y denominador. Acá vive `INICIO_REGISTRO_ESTADOS` |
 | **`CATALOGO_PARAMETROS`**, `rangoDeCarga`, `validarCatalogo` | `src/lib/parametros/catalogo.ts` | **Qué se mide**: módulos, parámetros (etiqueta, unidad, decimales, rango de carga, si se grafica, de dónde sale) y métricas compuestas. ⚠ `rangoDeCarga` es la validación con la que se **guardan** consultas: lo lee `consulta.schema.ts`. Ver **nota técnica 50** |
 | **`medicionesDesdeConsultas`**, `columnasConsulta` | `src/lib/parametros/mediciones.ts` | ⚠⚠ **El ÚNICO lugar que sabe que los valores salen de columnas de `consultas`.** Convierte filas en mediciones genéricas y dice qué columnas hay que pedir. El día que haya un campo flexible, se cambia acá y en ningún otro lado |
@@ -1528,7 +1570,12 @@ todos nacieron de encontrar el mismo criterio duplicado y divergido en varios ar
       un helper de fecha fuera de este archivo que convertía con `getTimezoneOffset()` — o sea, en la
       zona del **NAVEGADOR**, no en `TZ_AR`. Mientras existió, "casa única" era **falso**. Se
       **eliminó** al unificar la zona del turnero; su reemplazo es `formatParaInputAR`, acá adentro.
-      Hoy `src/lib/utils/` tiene **tres** archivos: `cn.ts`, `format-date.ts` y `verificar-permiso.ts`.
+      Hoy `src/lib/utils/` tiene **cuatro** archivos: `cn.ts`, `format-date.ts`,
+      `verificar-permiso.ts` y, desde el 2026-12-21, `dias-calendario.ts`.
+      ⚠ **`dias-calendario.ts` no rompe la regla, y hay que mantenerlo así:** hace cuentas con
+      días de calendario ("YYYY-MM-DD"), que no tienen zona, y para todo lo que sí la tiene
+      (pasar un día a un instante, armar un texto) llama a `format-date.ts`. La regla sigue
+      siendo la misma: **nada formatea ni convierte zonas fuera de `format-date.ts`**.
 19. **Notificaciones: el badge y la página derivan de UNA fuente compartida — no agregar una query
     suelta.** Todo lo "pendiente de leer" se normaliza a `ItemPendiente`
     (`src/types/notificacion.ts`) en `src/app/(app)/notificaciones/actions.ts`, y **la tabla
@@ -2566,6 +2613,9 @@ todos nacieron de encontrar el mismo criterio duplicado y divergido en varios ar
          fechas anteriores al **año 2000** (`v_piso`), y `resolverPeriodo` aplica el mismo piso
          al rango personalizado (`FECHA_MINIMA_PERSONALIZADO`).
          ⚠ **Las dos constantes van juntas:** si se cambia una, cambiar la otra.
+         Desde el 2026-12-21 la constante vive en `lib/utils/dias-calendario.ts` y los dos
+         campos con "Aplicar" son el componente compartido `RangoPersonalizado`; los usa
+         también Métricas.
     - **Lo que NO está arreglado:** el formulario de turnos sigue aceptando cualquier año. Está
       anotado en `PENDIENTES.md` → Bloque A → *Estadísticas*.
     - **Regla para el próximo campo de fecha:** se confirma con una acción explícita (botón,
@@ -2806,3 +2856,34 @@ todos nacieron de encontrar el mismo criterio duplicado y divergido en varios ar
       antes, fallan los huecos. Está en el `RESPUESTA.md` de la rama.
     - **Cambio de comportamiento menor:** anular un documento ya anulado responde "no
       encontrado" en vez de anularlo otra vez. Solo ocurre con una página vieja abierta.
+54. **PERÍODOS POR MESES DE CALENDARIO, Y LO COMPARTIDO SE EXTRAE.** Aprendido al sumarle
+    períodos a Métricas (diciembre de 2026). Continúa las notas 41, 47 y 50.
+    - **"Hace N meses" es el mismo día del mes, no N × 30 días.** `restarMeses` baja el mes
+      y, si el día no existe (31 de mayo menos tres meses), toma el último día del mes de
+      destino, 28 o 29 de febrero. Se hace con aritmética pura, sin `Date`.
+      ⚠ Por qué importa: con una cantidad fija de días, un control hecho "hace tres meses
+      justos" queda afuera por uno o dos días, en cualquier profesión que cite por meses.
+    - ⚠ **Hay dos "Últimos 3 meses" en la app y significan cosas distintas.** En Métricas son
+      meses de calendario. En Estadísticas son 90 días, porque el período se compara con el
+      anterior y los dos tienen que medir lo mismo. No unificarlos sin revisar esa
+      comparación.
+    - **Los preajustes son datos** (`preajustes.ts`): clave, etiqueta y meses. La lógica los
+      recibe por argumento y **solo la página** elige qué lista pasar. Es el sexto invariante
+      de generalización, junto a los cinco de la nota 50. Una clave de la URL que no esté en
+      la lista cae a "todo el historial"; `todo` y `personalizado` están reservadas.
+    - **El filtro es en memoria y semiabierto:** entra lo que está entre la medianoche AR del
+      primer día y la medianoche AR del día siguiente al último. Se filtra en memoria, y no
+      en la consulta, porque hace falta saber también cuántos registros hay fuera del
+      período (para la lista de métricas y para el aviso).
+    - **La URL es la única fuente de verdad:** `metrica`, `periodo` y, en personalizado,
+      `desde` y `hasta`. Sin `periodo` es todo el historial. Cambiar un filtro escribe
+      siempre la métrica que se está viendo, para que no salte a la por defecto.
+    - **Extraer en vez de copiar, y demostrar que no cambió nada.** La aritmética de días
+      era privada de Estadísticas. Se movió a un módulo compartido y se comparó la salida
+      vieja contra la nueva en una grilla grande de fechas y parámetros, también con el
+      runtime en UTC. Es el mismo método que se usó con el schema de consultas (nota 50):
+      cuando se mueve lógica pura, se guarda una copia y se comparan las salidas.
+    - ⚠ **Límite conocido:** la consulta trae las consultas finalizadas del paciente en orden
+      ascendente y sin tope propio. Si un paciente pasara de 1.000 (nota 46), se perderían
+      las **más recientes** y un período corto quedaría vacío. Al 2026-12-21 el paciente con
+      más consultas tenía 25.
