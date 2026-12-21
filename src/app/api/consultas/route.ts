@@ -92,6 +92,23 @@ export async function POST(request: NextRequest) {
 
     const consulta = result.data
 
+    // ── Nacer finalizada exige además `finalizar_consultas` ────
+    // Mismo criterio que el PATCH, que pide ese permiso para pasar a finalizada: sin
+    // este chequeo, el flujo "cargar y finalizar de una" dejaba finalizar con solo
+    // `crear_consultas`. Desde la migración 051 la base también lo exige
+    // (`consultas_insert`); acá se responde antes y con un mensaje claro.
+    // Una segunda lectura del perfil, pero solo en este caso.
+    if (consulta.estado === 'finalizada') {
+      const accesoFinalizar = await resolverAcceso(supabase, user.id, 'finalizar_consultas')
+      if (!accesoFinalizar.ok) {
+        const msg = accesoFinalizar.motivo === 'sin-permiso'
+          ? 'No tenés permiso para finalizar consultas. Guardala como borrador y pedile al médico que la finalice.'
+          : accesoFinalizar.motivo === 'sin-tenant' ? 'No tenés un médico asignado'
+          : 'Perfil no encontrado'
+        return NextResponse.json({ error: msg }, { status: 403 })
+      }
+    }
+
     // ── Rechazar consultas para pacientes archivados (P5) ──────
     // Un paciente archivado conserva su HC (lectura), pero no admite consultas nuevas.
     // Se lee con admin client (bypass RLS): quien crea consultas puede no tener

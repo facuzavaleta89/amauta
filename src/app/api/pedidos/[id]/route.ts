@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
-import { pedidoSchema } from '@/lib/validations/pedido.schema'
 import { uuidSchema } from '@/lib/validations/shared'
 import { rateLimit, rateLimitResponse } from '@/lib/rate-limit'
 import { resolverTenant } from '@/lib/auth/tenant'
@@ -46,71 +45,12 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
   }
 }
 
-// ── PATCH /api/pedidos/[id] ───────────────────────────────────
-// Solo permite actualizar campos clínicos, nunca metadatos como firmado_por o paciente_id
-
-export async function PATCH(request: NextRequest, { params }: RouteParams) {
-  try {
-    const { id } = await params
-
-    const idValidation = uuidSchema.safeParse(id)
-    if (!idValidation.success) {
-      return NextResponse.json({ error: 'ID de pedido inválido' }, { status: 400 })
-    }
-
-    const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return NextResponse.json({ error: 'No autorizado' }, { status: 401 })
-
-    const rl = await rateLimit(request, { key: `pedidos_patch:${user.id}`, limit: 30, windowMs: 60_000 })
-    if (!rl.success) return rateLimitResponse(rl.retryAfter!)
-
-    const tenantMedicoId = await resolverTenant(supabase, user.id)
-    if (!tenantMedicoId) return NextResponse.json({ error: 'Sin tenant asignado' }, { status: 403 })
-
-    // Verificar tenant
-    const { data: existing, error: findError } = await supabase
-      .from('pedidos')
-      .select('id')
-      .eq('id', id)
-      .eq('firmado_por', tenantMedicoId)
-      .single()
-
-    if (findError || !existing) {
-      return NextResponse.json({ error: 'Pedido no encontrado o sin permisos' }, { status: 404 })
-    }
-
-    const body = await request.json()
-
-    // Validar con schema parcial — nunca pasamos firmado_por ni paciente_id en el update
-    const result = pedidoSchema
-      .pick({ diagnostico: true, estudios_pedidos: true, indicaciones: true, fecha_pedido: true })
-      .partial()
-      .safeParse(body)
-
-    if (!result.success) {
-      return NextResponse.json({ error: 'Datos inválidos', details: result.error.format() }, { status: 400 })
-    }
-
-    const { data, error } = await supabase
-      .from('pedidos')
-      .update(result.data)
-      .eq('id', id)
-      .eq('firmado_por', tenantMedicoId)
-      .select()
-      .single()
-
-    if (error) {
-      console.error('[PATCH /api/pedidos/[id]] DB error:', error)
-      return NextResponse.json({ error: 'Error del servidor' }, { status: 500 })
-    }
-
-    return NextResponse.json({ data })
-  } catch (err) {
-    console.error('[PATCH /api/pedidos/[id]]', err)
-    return NextResponse.json({ error: 'Error del servidor' }, { status: 500 })
-  }
-}
+// ── Sin PATCH ─────────────────────────────────────────────────
+// Un pedido emitido no se corrige: se ANULA (ver /api/pedidos/[id]/anular) y se emite
+// otro. Su PDF está congelado (regla de negocio 5) y quien escanea el QR tiene que
+// leer lo mismo que se firmó. El handler PATCH se quitó a propósito: ninguna pantalla
+// lo llamaba, y desde la migración 051 la base solo deja escribir `estado` (y solo al
+// médico, para anular), así que tampoco podría funcionar.
 
 // Los pedidos no se borran: se ANULAN (ver /api/pedidos/[id]/anular). La documentación
 // clínica debe conservarse (Ley 26.529). El handler DELETE fue removido a propósito.
