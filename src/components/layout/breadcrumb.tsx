@@ -22,6 +22,8 @@ const routeLabels: Record<string, string> = {
   mensajes: 'Mensajes',
   notificaciones: 'Notificaciones',
   estadisticas: 'Estadísticas',
+  finanzas: 'Finanzas',
+  servicios: 'Servicios y aranceles',
 }
 
 export function Breadcrumb() {

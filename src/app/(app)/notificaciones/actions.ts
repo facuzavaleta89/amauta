@@ -240,7 +240,7 @@ export async function contarMensajesNoLeidos(): Promise<number> {
 
     // ⚠ `resolverAcceso` y no `resolverTenant`: suma el chequeo de `acceso_mensajeria`
     // SIN pagar una query extra — las dos leen la MISMA fila de `profiles` una sola
-    // vez; la diferencia es que ésta proyecta también los 12 permisos. Ver el análisis
+    // vez; la diferencia es que ésta proyecta también los 14 permisos. Ver el análisis
     // de costo en RESPUESTA.md: esta action corre en (app)/layout.tsx, o sea en cada
     // render de cada página, así que un round-trip de más se multiplicaría por toda la app.
     const acceso = await resolverAcceso(supabase, user.id, 'acceso_mensajeria')

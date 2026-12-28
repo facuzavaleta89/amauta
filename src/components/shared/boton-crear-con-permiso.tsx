@@ -27,7 +27,7 @@ interface BotonCrearConPermisoProps {
  * Las páginas de listado (`/pedidos`, `/certificados`) son Server Components que **no
  * consultan `profiles`**: su única relación con permisos es `verificarPermiso('ver_…')`,
  * que devuelve `void` y no deja el dato afuera. Grisar desde el servidor habría pedido
- * una query nueva por página. Este componente evita eso: los 12 permisos **ya están en
+ * una query nueva por página. Este componente evita eso: los 14 permisos **ya están en
  * el cliente**, en el `PermisosProvider` que monta el layout de `(app)`.
  *
  * ⚠ Sin permiso se renderiza un `<Button disabled>` **sin `<Link>`**: un `<a>` no se

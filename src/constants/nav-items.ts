@@ -11,6 +11,7 @@ import {
   Bell,
   MessageSquare,
   ChartColumn,
+  Wallet,
 } from 'lucide-react'
 import type { PermisoKey } from '@/types/roles'
 
@@ -21,8 +22,11 @@ export interface NavItem {
   label: string
   icon: LucideIcon
   roles: UserRole[]         // Roles que pueden ver este item
-  /** Permiso requerido para que los asistentes vean este item (médico siempre lo ve) */
-  permiso?: PermisoKey
+  /**
+   * Permiso requerido para que los asistentes vean este item (médico siempre lo ve).
+   * Con una LISTA alcanza con tener UNO (OR), el mismo criterio que `resolverAcceso`.
+   */
+  permiso?: PermisoKey | PermisoKey[]
   badge?: string            // Ej: "Próximamente"
   badgeVariant?: 'default' | 'secondary' | 'outline'
   /** Si true, muestra el badge de mensajes no leídos en lugar de un texto estático */
@@ -72,6 +76,14 @@ export const navItems: NavItem[] = [
     roles: ['medico'],   // Solo médico (actividad del consultorio, solo lectura)
   },
   {
+    href: '/finanzas',
+    label: 'Finanzas',
+    icon: Wallet,
+    roles: ['medico', 'asistente'],
+    // Alcanza con uno de los dos (OR). La página lo vuelve a exigir en el servidor.
+    permiso: ['registrar_cobros', 'ver_finanzas'],
+  },
+  {
     href: '/difusion',
     label: 'Difusión',
     icon: Megaphone,
@@ -111,4 +123,19 @@ export const navItems: NavItem[] = [
 
 export function getNavItemsByRole(role: UserRole): NavItem[] {
   return navItems.filter((item) => item.roles.includes(role))
+}
+
+/**
+ * ¿El ítem exige permiso y el usuario tiene al menos uno de los pedidos?
+ * Sin `permiso`, siempre visible. Con lista, alcanza con uno (OR); una lista vacía
+ * no habilita nada (fail-closed, como `resolverAcceso`). El médico no pasa por acá:
+ * `tienePermiso` ya devuelve `true` para él.
+ */
+export function navItemVisible(
+  item: NavItem,
+  tienePermiso: (key: PermisoKey) => boolean
+): boolean {
+  if (!item.permiso) return true
+  const permisos = Array.isArray(item.permiso) ? item.permiso : [item.permiso]
+  return permisos.some((p) => tienePermiso(p))
 }
