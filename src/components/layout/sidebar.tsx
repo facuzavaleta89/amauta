@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils/cn'
 import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
-import { getNavItemsByRole } from '@/constants/nav-items'
+import { getNavItemsByRole, navItemVisible } from '@/constants/nav-items'
 import type { UserRole } from '@/types/roles'
 import { usePermisos, useMensajes } from '@/contexts/permisos-context'
 
@@ -29,9 +29,8 @@ export function Sidebar({ userFullName, userRole, userEmail, userTitulo, open = 
   // Filtrar items: primero por rol, luego por permiso (asistentes)
   const allItems = getNavItemsByRole(userRole)
   const items = allItems.filter((item) => {
-    if (esMedico) return true           // Médico ve todo
-    if (!item.permiso) return true      // Sin permiso requerido = siempre visible
-    return tienePermiso(item.permiso)   // Verificar permiso del asistente
+    if (esMedico) return true                  // Médico ve todo
+    return navItemVisible(item, tienePermiso)  // Sin permiso = visible; lista = alcanza con uno
   })
 
   const initials = userFullName

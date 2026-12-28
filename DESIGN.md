@@ -592,6 +592,44 @@ Estadísticas**: salen de un único archivo compartido. Un cambio ahí afecta a 
 
 ---
 
+## Finanzas
+
+Sección nueva, en construcción (`CLAUDE.md` → regla de negocio 18). Hoy tiene una sola
+pantalla; cuando haya más, la entrada del menú va a llevar a la caja del día.
+
+- **En el menú:** "Finanzas", después de Estadísticas.
+- **Los importes** se escriben con el signo de pesos, un espacio que no se corta, punto de
+  miles y coma decimal. Los centavos se muestran solo si los hay ("$ 40.000", pero
+  "$ 40.000,50"), porque los aranceles suelen ser redondos. En una columna van alineados
+  a la derecha y con cifras del mismo ancho.
+
+### Servicios y aranceles
+
+Página de ancho acotado: es una lista corta de dos datos, y a todo el ancho el precio
+quedaría muy lejos del nombre.
+
+- **Lista, no tabla:** una fila por servicio, con el nombre a la izquierda (se corta con
+  puntos suspensivos si no entra) y el precio a la derecha.
+- **Arriba de la lista**, una barra con el conteo ("3 servicios · 1 inactivo") y, para el
+  médico, el botón "Nuevo servicio".
+- **Acciones del médico en un menú por fila:** Editar, Desactivar o Reactivar, y Eliminar,
+  este último separado y en el color destructivo. El asistente no ve el menú ni el botón.
+- **Inactivos:** van al final, con el nombre y el precio apagados y una insignia de
+  contorno "Inactivo", que no se apaga para que se lea. Debajo de la lista, una línea
+  explica qué significa, solo para el médico.
+- **Alta y edición en un diálogo** con dos campos. Debajo del precio, en texto secundario,
+  se lee cómo va a quedar guardado ("Se guarda como $ 40.000."), o el motivo en el color
+  de error si lo escrito no es un importe; en ese caso el botón de guardar se deshabilita.
+  Al editar, el precio se precarga sin puntos de miles.
+- **Un error del servidor** (por ejemplo, nombre repetido) queda dentro del diálogo, sin
+  cerrarlo, para no perder lo escrito. Desactivar, reactivar y eliminar avisan con un
+  aviso flotante.
+- **Eliminar pide confirmación** con el molde destructivo de la app, y sugiere desactivar.
+- **Lista vacía:** una frase que explica para qué sirve y, para el médico, el botón "Crear
+  el primer servicio". Para el asistente, que los carga el titular.
+
+---
+
 ## Convenciones visuales
 
 - **Bordes:** `1px` con `--border` (elegido más notorio de lo habitual para dar

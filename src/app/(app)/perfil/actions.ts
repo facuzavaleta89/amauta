@@ -254,7 +254,8 @@ export async function obtenerAsistentes(): Promise<{
         ver_turnos, gestionar_turnos,
         ver_pedidos, crear_pedidos,
         ver_certificados, crear_certificados,
-        acceso_mensajeria
+        acceso_mensajeria,
+        registrar_cobros, ver_finanzas
       `)
       .eq('role', 'asistente')
       .eq('medico_id', user.id)
@@ -285,6 +286,8 @@ export async function obtenerAsistentes(): Promise<{
             ver_certificados:     a.ver_certificados     ?? PERMISOS_DEFAULT.ver_certificados,
             crear_certificados:   a.crear_certificados   ?? PERMISOS_DEFAULT.crear_certificados,
             acceso_mensajeria:    a.acceso_mensajeria    ?? PERMISOS_DEFAULT.acceso_mensajeria,
+            registrar_cobros:     a.registrar_cobros     ?? PERMISOS_DEFAULT.registrar_cobros,
+            ver_finanzas:         a.ver_finanzas         ?? PERMISOS_DEFAULT.ver_finanzas,
           } satisfies PermisosAsistente,
         }
       })
@@ -299,7 +302,7 @@ export async function obtenerAsistentes(): Promise<{
 
 // ─────────────────────────────────────────────────────────────
 // Actualizar TODOS los permisos de un asistente (operación atómica)
-// El médico envía el objeto completo de 12 permisos de una vez.
+// El médico envía el objeto completo de 14 permisos de una vez.
 // ─────────────────────────────────────────────────────────────
 export async function actualizarPermisosAsistente(
   asistenteId: string,
@@ -339,6 +342,7 @@ export async function actualizarPermisosAsistente(
       'ver_pedidos', 'crear_pedidos',
       'ver_certificados', 'crear_certificados',
       'acceso_mensajeria',
+      'registrar_cobros', 'ver_finanzas',
     ]
 
     const updatePayload: Record<string, boolean> = {}

@@ -110,7 +110,7 @@ export async function resolverTenant(
 }
 
 /**
- * Fila de `profiles` que proyecta `resolverAcceso`: rol, tenant y los **12**
+ * Fila de `profiles` que proyecta `resolverAcceso`: rol, tenant y los **14**
  * permisos. Se declara para poder indexar por `PermisoKey` sin castear.
  */
 type ProfileAcceso = PermisosAsistente & {
@@ -145,7 +145,7 @@ export type Acceso =
  *
  * ── CRITERIO DEL PERMISO: FAIL-CLOSED ───────────────────────────────────────
  * Se usa `!profile[permiso]`, **nunca `permiso === false`**. Ante un valor
- * inesperado (`null`/`undefined`) deniega en vez de permitir. Hoy las 12
+ * inesperado (`null`/`undefined`) deniega en vez de permitir. Hoy las 14
  * columnas son `BOOLEAN NOT NULL DEFAULT FALSE`, así que los dos criterios
  * coinciden — pero el `=== false` sería seguro por una constraint de la base y
  * no por el código. El **médico no chequea permiso**: tiene acceso total (misma
@@ -157,7 +157,7 @@ export type Acceso =
  * RLS `turnos_select` / `bloqueos_select` exige `ver_turnos OR gestionar_turnos`
  * desde las migraciones 037 y 039 —*"la agenda es una unidad de permiso"*—, y el
  * endpoint tiene que pedir lo mismo que la base.
- * ⚠ El OR **no cuesta una query extra**: el `select` de abajo ya proyecta los 12
+ * ⚠ El OR **no cuesta una query extra**: el `select` de abajo ya proyecta los 14
  * permisos, así que preguntar por dos es gratis.
  * ⚠ **Sigue siendo fail-closed:** el `.some()` corre sobre `!!profile[p]`, así
  * que un array vacío deniega y un permiso `null` no habilita.
@@ -167,7 +167,7 @@ export type Acceso =
  * reaccionan distinto —403 JSON, 403 texto plano, `redirect('/sin-acceso')`,
  * `redirect('/dashboard')`— y esa variedad es correcta en cada contexto.
  *
- * ⚠ La proyección de permisos es **FIJA**: los 12 se listan explícitamente en el
+ * ⚠ La proyección de permisos es **FIJA**: los 14 se listan explícitamente en el
  * `.select()`. No se interpola `permiso` en la query, a propósito — evita armar
  * el select por concatenación y hace que la forma de la query no dependa del
  * argumento.
@@ -194,7 +194,8 @@ export async function resolverAcceso(
       'ver_turnos, gestionar_turnos, ' +
       'ver_pedidos, crear_pedidos, ' +
       'ver_certificados, crear_certificados, ' +
-      'acceso_mensajeria'
+      'acceso_mensajeria, ' +
+      'registrar_cobros, ver_finanzas'
     )
     .eq('id', userId)
     .single<ProfileAcceso>()

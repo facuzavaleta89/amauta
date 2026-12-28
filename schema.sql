@@ -267,6 +267,10 @@ CREATE TABLE public.profiles (
   ver_certificados      BOOLEAN NOT NULL DEFAULT FALSE,
   crear_certificados    BOOLEAN NOT NULL DEFAULT FALSE,
   acceso_mensajeria     BOOLEAN NOT NULL DEFAULT FALSE,
+  -- migración 052 — Finanzas. Los escribe solo el servidor con el cliente admin, como el
+  -- resto: no entran en el GRANT de UPDATE por columna de la 050.
+  registrar_cobros      BOOLEAN NOT NULL DEFAULT FALSE,
+  ver_finanzas          BOOLEAN NOT NULL DEFAULT FALSE,
 
   -- migración 044 — unicidad GLOBAL del DNI, deliberadamente lo OPUESTO a la constraint
   -- por tenant de `pacientes` (mig. 043): `profiles` es la tabla de USUARIOS del sistema,
@@ -749,6 +753,28 @@ CREATE TABLE public.notas (
 CREATE INDEX notas_user_id_idx      ON public.notas(user_id);
 CREATE INDEX notas_user_created_idx ON public.notas(user_id, created_at DESC);
 
+-- ── servicios ────────────────────────────────────────────────────────────
+-- Migración 052 (diciembre de 2026). Primera tabla de la sección FINANZAS: lo que cobra
+-- cada profesional, con su precio. Ver CLAUDE.md → regla de negocio 18 y nota técnica 55.
+--   · Los define cada profesional: no hay lista fija ni supuestos de especialidad.
+--   · `precio` es el VIGENTE. Cada cobro va a guardar su propio importe.
+--   · Un servicio usado se DESACTIVA (`activo = false`), no se borra.
+--   · El nombre es único por consultorio sin distinguir mayúsculas ni espacios.
+CREATE TABLE public.servicios (
+  id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  medico_id  UUID NOT NULL REFERENCES public.profiles(id),  -- tenant key
+  nombre     TEXT NOT NULL CHECK (char_length(btrim(nombre)) BETWEEN 1 AND 120),
+  precio     NUMERIC(12,2) NOT NULL CHECK (precio >= 0),
+  activo     BOOLEAN NOT NULL DEFAULT true,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX servicios_medico_nombre_key
+  ON public.servicios (medico_id, lower(btrim(nombre)));
+CREATE TRIGGER servicios_updated_at
+  BEFORE UPDATE ON public.servicios
+  FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
 -- ── mensajes_internos ───────────────────────────────────────────────────────
 -- Mensajería interna asíncrona (individual o grupal). medico_id = tenant key.
 -- ⚠ Esta tabla tiene REPLICA IDENTITY FULL (migración 032) y está en la publicación
@@ -923,6 +949,9 @@ BEGIN
   ELSIF permiso = 'ver_certificados'     THEN SELECT ver_certificados     INTO v_result FROM public.profiles WHERE id = user_id;
   ELSIF permiso = 'crear_certificados'   THEN SELECT crear_certificados   INTO v_result FROM public.profiles WHERE id = user_id;
   ELSIF permiso = 'acceso_mensajeria'    THEN SELECT acceso_mensajeria    INTO v_result FROM public.profiles WHERE id = user_id;
+  -- migración 052 — las dos ramas de Finanzas. El resto de la función no cambió.
+  ELSIF permiso = 'registrar_cobros'     THEN SELECT registrar_cobros     INTO v_result FROM public.profiles WHERE id = user_id;
+  ELSIF permiso = 'ver_finanzas'         THEN SELECT ver_finanzas         INTO v_result FROM public.profiles WHERE id = user_id;
   ELSE RETURN FALSE;
   END IF;
 
@@ -1398,6 +1427,7 @@ ALTER TABLE public.solicitudes_asistente ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.notas                 ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.mensajes_internos     ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.mensajes_lecturas     ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.servicios             ENABLE ROW LEVEL SECURITY;
 -- notificaciones: su ENABLE RLS y sus políticas viven en su propio bloque
 -- autocontenido más arriba (tabla sin migración fuente).
 
@@ -1761,6 +1791,34 @@ CREATE POLICY "notas_select_own" ON public.notas FOR SELECT TO authenticated USI
 CREATE POLICY "notas_insert_own" ON public.notas FOR INSERT TO authenticated WITH CHECK (user_id = auth.uid());
 CREATE POLICY "notas_update_own" ON public.notas FOR UPDATE TO authenticated USING (user_id = auth.uid()) WITH CHECK (user_id = auth.uid());
 CREATE POLICY "notas_delete_own" ON public.notas FOR DELETE TO authenticated USING (user_id = auth.uid());
+
+-- ── servicios ────────────────────────────────────────────────────────────
+-- Migración 052. ⚠ Una tabla nueva nace con TODOS los privilegios para `anon` y
+-- `authenticated` (privilegios por defecto del esquema). Por eso se revoca todo y se
+-- concede solo lo necesario; el UPDATE es por columna, así nadie cambia el consultorio
+-- de un servicio. ES EL MOLDE para toda tabla nueva (CLAUDE.md → nota técnica 55).
+--   · Leer: el consultorio propio, con `registrar_cobros` o `ver_finanzas`.
+--   · Escribir: solo el médico titular, sobre lo suyo.
+REVOKE ALL ON public.servicios FROM anon, authenticated;
+GRANT SELECT, INSERT, DELETE ON public.servicios TO authenticated;
+GRANT UPDATE (nombre, precio, activo) ON public.servicios TO authenticated;
+CREATE POLICY "servicios_select" ON public.servicios
+  FOR SELECT TO authenticated
+  USING (
+    medico_id = public.get_medico_id()
+    AND (public.check_permiso(auth.uid(), 'registrar_cobros')
+         OR public.check_permiso(auth.uid(), 'ver_finanzas'))
+  );
+CREATE POLICY "servicios_insert" ON public.servicios
+  FOR INSERT TO authenticated
+  WITH CHECK (medico_id = auth.uid() AND public.get_user_role(auth.uid()) = 'medico');
+CREATE POLICY "servicios_update" ON public.servicios
+  FOR UPDATE TO authenticated
+  USING (medico_id = auth.uid() AND public.get_user_role(auth.uid()) = 'medico')
+  WITH CHECK (medico_id = auth.uid() AND public.get_user_role(auth.uid()) = 'medico');
+CREATE POLICY "servicios_delete" ON public.servicios
+  FOR DELETE TO authenticated
+  USING (medico_id = auth.uid() AND public.get_user_role(auth.uid()) = 'medico');
 
 -- ── mensajes_internos ───────────────────────────────────────────────────────
 -- Las CUATRO reescritas por la migración 046 (con ALTER POLICY: cambió solo la expresión,

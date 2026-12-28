@@ -21,3 +21,4 @@ export * from './notificacion' // Notificacion, NotificacionTipo, ItemPendiente,
 export * from './estadisticas' // EstadisticasConsultorio, Granularidad, PeriodoClave
 export * from './parametros'   // ParametroDef, CatalogoParametros, Medicion, MetricaDef, PeriodoMetricas…
 export * from './periodo'      // RangoDias, PreajustePeriodo
+export * from './finanzas'     // Servicio, ServicioFormInput

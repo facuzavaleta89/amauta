@@ -27,8 +27,11 @@ export interface PermisosAsistente {
   // Certificados
   ver_certificados: boolean
   crear_certificados: boolean
-  // Mensajería (preparado para uso futuro)
+  // Mensajería
   acceso_mensajeria: boolean
+  // Finanzas (migración 052)
+  registrar_cobros: boolean
+  ver_finanzas: boolean
 }
 
 /** Nombres válidos de permisos (para type-safe checks) */
@@ -48,6 +51,8 @@ export const PERMISOS_DEFAULT: PermisosAsistente = {
   ver_certificados: false,
   crear_certificados: false,
   acceso_mensajeria: false,
+  registrar_cobros: false,
+  ver_finanzas: false,
 }
 
 /** Labels legibles para cada permiso */
@@ -64,6 +69,8 @@ export const PERMISO_LABELS: Record<PermisoKey, string> = {
   ver_certificados: 'Ver certificados',
   crear_certificados: 'Crear certificados',
   acceso_mensajeria: 'Acceso a mensajería',
+  registrar_cobros: 'Registrar cobros',
+  ver_finanzas: 'Ver finanzas: totales y reportes',
 }
 
 /** Agrupación de permisos para el panel de configuración */
@@ -91,6 +98,10 @@ export const PERMISOS_GRUPOS: { titulo: string; permisos: PermisoKey[] }[] = [
   {
     titulo: 'Mensajería',
     permisos: ['acceso_mensajeria'],
+  },
+  {
+    titulo: 'Finanzas',
+    permisos: ['registrar_cobros', 'ver_finanzas'],
   },
 ]
 
@@ -173,7 +184,7 @@ export interface ProfileUpdate {
  *
  * ⚠ NO es una fila de `profiles`: es la proyección que arma
  * `obtenerAsistentes()` (`app/(app)/perfil/actions.ts`) — los 3 campos del
- * `select` sobre `profiles` (`id`, `full_name`, `created_at`), los 12 permisos
+ * `select` sobre `profiles` (`id`, `full_name`, `created_at`), los 14 permisos
  * normalizados contra `PERMISOS_DEFAULT`, y el `email`, que NO está en
  * `profiles`: lo enriquece `admin.auth.admin.getUserById()` desde `auth.users`
  * (por eso su fallback es la cadena 'Sin email', no `null`).

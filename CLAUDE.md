@@ -45,7 +45,8 @@ ver `PENDIENTES.md`).
 > **Hoja de ruta vigente (diciembre de 2026):** 1) estética y funciones chicas —✅ hecho—,
 > 2) secciones nuevas —✅ Estadísticas; ✅ Métricas del paciente, con períodos;
 > ✅ cerrados los dos huecos de `profiles` (migración 050); ✅ el turnero en el celular;
-> ✅ la base obliga la conservación de lo cerrado (migración 051); sigue Contabilidad—, 3) generalización a otras profesiones de la salud. El detalle está en
+> ✅ la base obliga la conservación de lo cerrado (migración 051); 🔶 Finanzas en curso
+> (migración 052: permisos y servicios; sigue registrar cobros)—, 3) generalización a otras profesiones de la salud. El detalle está en
 > `PENDIENTES.md` → *Hoja de ruta*.
 
 ---
@@ -84,6 +85,7 @@ Node LTS 20+. Tailwind v4 se configura en `src/app/globals.css` con `@theme`
       /dashboard /pacientes /turnero /pedidos /certificados /difusion
       /recetas /perfil /notas /mensajes /notificaciones /sin-acceso
       /estadisticas  → solo médico, solo lectura (regla 16)
+      /finanzas      → sección nueva, en construcción (regla 18). Hoy: /finanzas/servicios
       /pacientes/[id]/metricas → evolución de los parámetros del paciente (regla 17)
     /api             → Route Handlers (CRUD, PDF, cron, difusión)
     /onboarding      → flujo de vinculación de asistentes
@@ -94,7 +96,7 @@ Node LTS 20+. Tailwind v4 se configura en `src/app/globals.css` con `@theme`
     /layout          → layout-shell, sidebar, header, breadcrumb, notificaciones
     /shared          → reutilizables (qr-verificacion, page-header, grafico-comun, control-segmentado…)
     /pacientes /turnero /pedidos /certificados /difusion /perfil
-    /mensajes /notas /notificaciones /dashboard /recetas /estadisticas
+    /mensajes /notas /notificaciones /dashboard /recetas /estadisticas /finanzas
     /pacientes/metricas → selector, resumen, gráfico y tabla de Métricas
   /constants         → nav-items.ts (navegación por rol+permiso),
                        turno-categorias.ts (fuente única de etiqueta/ícono/color de categoría),
@@ -114,6 +116,7 @@ Node LTS 20+. Tailwind v4 se configura en `src/app/globals.css` con `@theme`
                        (regla 17, nota 50): catalogo.ts · calculos.ts · mediciones.ts ·
                        metricas.ts · formato.ts · periodo.ts y preajustes.ts (períodos de
                        Métricas, nota 54)
+    /finanzas        → moneda.ts (la moneda como dato, formateo y lectura de importes — nota 55)
     /utils           → format-date.ts (zona AR: formateo y conversión, notas 18 y 41) ·
                        dias-calendario.ts (aritmética de días y rangos, nota 54) · cn.ts ·
                        verificar-permiso.ts
@@ -135,7 +138,7 @@ resuelve el tenant del usuario actual.
 
 | Tabla | Qué es | Tenant |
 |---|---|---|
-| `profiles` | Extiende `auth.users`: rol, `medico_id`, firma/sello, 12 permisos, `dni` (opcional, único **global** — mig. 044, nota 27) | — |
+| `profiles` | Extiende `auth.users`: rol, `medico_id`, firma/sello, 14 permisos, `dni` (opcional, único **global** — mig. 044, nota 27) | — |
 | `obras_sociales` | Catálogo (lectura pública autenticada). ⚠ **No tiene fila para "sin obra social"**: eso se modela como AUSENCIA (la homónima del seed se eliminó en la mig. **045** — nota 28) | — |
 | `pacientes` | Pacientes (DNI único **por tenant** desde la mig. 043 — nota 27). `archivado_at` → archivar en vez de borrar | `creado_por` |
 | `historia_clinica` | ⚠ **DORMIDA** (modelo viejo de HC: documento único de antecedentes 1:1). **La app ya no la lee ni la escribe**: se dio de baja el endpoint `POST /api/pacientes/[id]/historia` y el insert de fila vacía del alta de pacientes. **La tabla NO se dropeó** (Ley 26.529) y conserva sus filas históricas | vía `pacientes` |
@@ -151,6 +154,7 @@ resuelve el tenant del usuario actual.
 | `difusion_posts` / `difusion_envios` | Comunicación y su historial de envíos. `difusion_envios` es el **log de envíos**: una fila por destinatario, la escribe `POST /api/difusion/enviar` | `medico_id` |
 | `solicitudes_asistente` | Workflow de vinculación (onboarding). Unicidad **parcial** (`WHERE estado='pendiente'`, mig. 034): el historial ya no bloquea una solicitud nueva | — |
 | `notas` | Notas personales por usuario | `user_id` |
+| `servicios` | Lo que cobra cada profesional, con su precio (mig. **052**). Primera tabla de Finanzas. Nombre único por consultorio sin distinguir mayúsculas ni espacios. Se **desactiva** en vez de borrarse cuando ya se usó (regla 18) | `medico_id` |
 | `mensajes_internos` / `mensajes_lecturas` | Mensajería interna (individual/grupal). `ultima_actividad_at` (mig. **047**) es la columna por la que ORDENA y PAGINA la bandeja; la mantiene el trigger `mensajes_actividad_trigger` (ver nota 30). Sus 4 políticas exigen `acceso_mensajeria` + tenant desde la mig. **046** (ver nota 29). En la publicación `supabase_realtime` (mig. 023) y con `REPLICA IDENTITY FULL` (mig. 032), pero ⚠ la entrega en vivo **NO funciona y quedó DIFERIDA** — causa acotada a infraestructura de Supabase (ver `PENDIENTES.md` → Bloque A y `schema.sql` → REALTIME). ⚠ `mensajes_lecturas` **quedó FUERA de la 046 a propósito** (nota 29) y **no tiene política de UPDATE**: los upserts van con `ignoreDuplicates` | `medico_id` / `user_id` |
 | `notificaciones` | Avisos del sistema para el médico (turno agendado, recordatorio enviado). Estructura verificada y reconstruida en `schema.sql`; ⚠ **sigue sin migración fuente** | `medico_id` |
 
@@ -173,10 +177,21 @@ cliente de **sesión** — ver regla de negocio 16 y nota técnica 46.
 - Acceso al usuario: **Server** → `createClient()` de `@/lib/supabase/server` +
   `getUser()`. **Client** → recibe `profile` por props. RLS usa `auth.uid()`.
 
-**Permisos granulares (12 booleanos en `profiles`, default FALSE):**
+**Permisos granulares (14 booleanos en `profiles`, default FALSE):**
 `ver_pacientes`, `editar_pacientes` · `ver_historia_clinica`, `crear_consultas`,
 `finalizar_consultas` · `ver_turnos`, `gestionar_turnos` · `ver_pedidos`,
-`crear_pedidos` · `ver_certificados`, `crear_certificados` · `acceso_mensajeria`.
+`crear_pedidos` · `ver_certificados`, `crear_certificados` · `acceso_mensajeria` ·
+`registrar_cobros`, `ver_finanzas` (los dos últimos, desde la migración 052 — regla 18).
+
+> ⚠ **Para sumar un permiso hay que tocar NUEVE lugares, y `tsc` solo avisa de algunos**
+> (relevado al agregar los de Finanzas, 2026-12-28):
+> la columna en `profiles` y la rama en `check_permiso()` (migración); en `types/roles.ts`,
+> el tipo, los valores por defecto, las etiquetas y los grupos del panel; el `select` y el
+> mapeo de `(app)/layout.tsx`; el `select` de `resolverAcceso`; el `select`, el mapeo y la
+> **lista blanca** de `(app)/perfil/actions.ts`; y el mapeo de `(app)/perfil/page.tsx`.
+> Lo que `tsc` **no** ve son los `select` escritos como texto y la lista blanca: si falta
+> uno, el permiso se guarda pero no tiene efecto. El panel de `/perfil` y el contexto de
+> permisos recorren los grupos, así que toman los nuevos solos.
 
 > ⚠ La columna se llama **`editar_pacientes`** (no `gestionar_pacientes`).
 > El RLS valida con `check_permiso()`, que retorna TRUE para `role='medico'`
@@ -193,7 +208,7 @@ cliente de **sesión** — ver regla de negocio 16 y nota técnica 46.
 
 > ⚠ **Agenda — LEER exige permiso en las DOS tablas, con el MISMO criterio
 > (`bloqueos_agenda` desde la migración `037`; `turnos` desde la `039`).** Ambas piden
-> **`ver_turnos` OR `gestionar_turnos`**. **El `OR` es deliberado:** los 12 permisos son
+> **`ver_turnos` OR `gestionar_turnos`**. **El `OR` es deliberado:** los permisos son
 > **independientes**, así que un asistente con `gestionar_turnos` y **sin** `ver_turnos` es
 > configurable desde `/perfil`, y con un `USING` que pidiera solo `ver_turnos` se le romperían los
 > endpoints de edición y borrado, que hacen fetch previo sobre esas mismas tablas.
@@ -637,6 +652,41 @@ cliente de **sesión** — ver regla de negocio 16 y nota técnica 46.
     - ⚠ **Va a nacer casi vacía.** Al 2026-12-16 ningún paciente del consultorio real tiene
       dos consultas con valores cargados. Sirve en la medida en que se carguen.
     - Cómo se ve: `DESIGN.md` → *Métricas del paciente*.
+18. **Finanzas: qué es, qué no es y cómo se construye** (diciembre de 2026). Sección nueva,
+    en ramas. **Hoy existe solo la base** (migración 052): los permisos y los servicios.
+    - **Qué es:** la gestión del dinero del consultorio —qué se cobra, quién debe, cuánto
+      entró y cuánto se gastó—. **Qué no es:** contabilidad formal, registro fiscal ni
+      factura electrónica. Por eso se llama "Finanzas" y no "Contabilidad".
+    - **De dónde sale el diseño:** de relevar cómo lo resuelven otras plataformas (Cliniko,
+      Jane, Splose y Zanda afuera; AgendaPro y YoFacturo en Argentina), el 2026-12-21.
+    - ⚠⚠ **La idea central: separar lo que se DEBE de lo que se COBRÓ.** Una atención
+      genera una deuda, que puede repartirse entre el paciente y un tercero (obra social,
+      prepaga, ART, empresa); los pagos llegan después, a veces meses después y a veces
+      en partes. Si solo se anotaran cobros, lo pendiente no existiría en ningún lado.
+    - **Dos permisos para asistentes:** `registrar_cobros` y `ver_finanzas` (totales y
+      reportes). El médico tiene siempre los dos. La intención, que la rama de cobros tiene
+      que hacer cumplir **en la base**: quien solo registra cobros puede saber los
+      movimientos del día y lo que debe cada paciente, **no** los totales del consultorio.
+    - **Servicios y aranceles** (`/finanzas/servicios`): lo que cobra cada profesional, con
+      su precio. Los define cada uno; no hay lista fija ni supuestos de especialidad.
+      - **Solo el médico** los crea, edita, desactiva y elimina. El asistente con
+        cualquiera de los dos permisos ve la lista, sin acciones.
+      - **Un servicio usado no se borra: se desactiva.** Uno inactivo se conserva, pero no
+        se va a ofrecer al registrar un cobro.
+      - El precio de la lista es el **vigente**. Cada cobro va a guardar su propio importe:
+        cambiar la lista no altera lo ya registrado.
+      - No puede haber dos con el mismo nombre en un consultorio, sin distinguir mayúsculas
+        ni espacios. El precio puede ser cero.
+    - **Decisiones tomadas para lo que viene** (todavía sin construir):
+      - un cobro **no se edita ni se borra: se anula**, con motivo (como los documentos);
+      - los movimientos de dinero se van a escribir **solo a través de funciones de la
+        base**, que hacen la operación entera o nada y validan las sumas;
+      - los medios de pago y las categorías de gasto son listas, no reglas fijas;
+      - cada atención guarda qué profesional la hizo, aunque hoy sea siempre el titular.
+    - **Etapas:** 1) cobros y caja del día (la base ya está; falta cobrar) · 2) cuenta del
+      paciente · 3) gastos y reportes · 4) obras sociales. Detalle y lo que queda afuera:
+      `PENDIENTES.md` → *Finanzas*.
+    - Cómo se ve: `DESIGN.md` → *Finanzas*. Dinero en el código: **nota técnica 55**.
 
 ---
 
@@ -1226,6 +1276,23 @@ la hoja de ruta de diciembre (`PENDIENTES.md` → *Hoja de ruta*). ⚠ **Ninguna
   se filtra en memoria.
 - Reglas y trampas: **nota técnica 54**. Lo visual: `DESIGN.md` → *Métricas del paciente*.
 
+**FINANZAS — rama 1, la base, CON migración 052** (2026-12-28).
+- **`feat/finanzas-servicios`.** Primera rama de la sección Finanzas (regla de negocio 18):
+  dos permisos nuevos (`registrar_cobros`, `ver_finanzas`), la entrada del menú y la lista
+  de servicios con precio. **No se registran cobros todavía.**
+- **Migración 052**, aplicada el 2026-12-28 y verificada en el catálogo ese día: las dos
+  columnas en `profiles`, `check_permiso()` con dos ramas más (el resto, idéntico: se
+  comparó la huella del cuerpo) y la tabla `servicios` con sus políticas y privilegios.
+- **`NavItem.permiso` acepta una lista** con criterio "alcanza con uno", igual que
+  `resolverAcceso`. "Finanzas" la ve el médico y el asistente con cualquiera de los dos.
+- `/finanzas` redirige por ahora a `/finanzas/servicios`; en la rama que viene va a ser la
+  caja del día.
+- **Cómo se probó:** un guion de 66 chequeos simulando médico, asistente con cada permiso,
+  asistente sin ninguno, otro consultorio y visitante sin sesión: 65 bien, y el restante
+  falló por un error del propio guion (nota 55), así que ese punto se verificó a mano en
+  el catálogo. Los importes, con el código real: casos sueltos y 200.000 de ida y vuelta.
+  La pantalla, a mano con el consultorio de prueba.
+
 **Pendiente:** ver `PENDIENTES.md` (pulidos finales en tres bloques: Funcional,
 Seguridad, Estético), la **migración de región de Supabase** (⚠ ya hay pacientes reales
 cargados), el bucket **`difusion`** (aún no creado; `documentos` y `estudios`
@@ -1313,6 +1380,7 @@ organización** (no consolidar en un archivo, no crear uno por entidad).
 | `nota.ts` | `Nota` (+`Insert`/`Update`) |
 | `parametros.ts` | Tipos **genéricos** del catálogo y de las métricas: `ParametroDef`, `OrigenParametro`, `ModuloParametros`, `MetricaCompuestaDef`, `CatalogoParametros`, `RangoCarga`, `Medicion`, `MetricaDef`. ⚠ `clave` y `modulo` son `string` y **no** uniones de literales, a propósito: tienen que aceptar parámetros que todavía no existen en el código. Los literales viven en el catálogo concreto (nota 50) |
 | `estadisticas.ts` | `EstadisticasConsultorio` (⚠ la forma del **`jsonb`** que devuelve la RPC, **no** una fila de tabla), `EstadisticasPorEstado`, `EstadisticasIntervalo`, `Granularidad`, `PeriodoClave`. Se valida en el servidor con `estadisticasConsultorioSchema` (`lib/validations/estadisticas.schema.ts`), que está anotado con el tipo: si uno cambia y el otro no, deja de compilar |
+| `finanzas.ts` | `Servicio` (la fila) y `ServicioFormInput` (lo que manda el formulario: el precio viaja **como texto** y lo interpreta el servidor) |
 | `periodo.ts` | Lo que comparten los períodos de Estadísticas y de Métricas: `RangoDias` (un rango de días con sus dos instantes; antes `RangoPeriodo`, privado de Estadísticas) y `PreajustePeriodo` (clave, etiqueta y meses). `PeriodoMetricas` vive en `parametros.ts`, porque es de Métricas |
 | `index.ts` | **barrel** — solo `export *`, sin declaraciones propias |
 
@@ -1365,6 +1433,9 @@ todos nacieron de encontrar el mismo criterio duplicado y divergido en varios ar
 | **`medicionesDesdeConsultas`**, `columnasConsulta` | `src/lib/parametros/mediciones.ts` | ⚠⚠ **El ÚNICO lugar que sabe que los valores salen de columnas de `consultas`.** Convierte filas en mediciones genéricas y dice qué columnas hay que pedir. El día que haya un campo flexible, se cambia acá y en ningún otro lado |
 | **`armarMetricas`**, `metricasConDatos`, `resolverMetrica`, `agruparPorModulo`, `medicionesDeMetrica`, `resumenSerie` | `src/lib/parametros/metricas.ts` | Qué se grafica y cómo se elige. **Reciben el catálogo por argumento**, no lo importan: mañana se les pasa el de cada profesional |
 | `formatValor`, `formatCambio` | `src/lib/parametros/formato.ts` | Un valor con los decimales de su parámetro, coma decimal y unidad |
+| **`MONEDA`**, `formatMoneda`, `parseImporte`, `importeParaInput`, `IMPORTE_MAXIMO` | `src/lib/finanzas/moneda.ts` | La moneda como **dato** en un solo lugar, y el ida y vuelta entre un importe y su texto. Neutro y puro. ⚠ **Sin aritmética de importes en JS:** las sumas van en la base. Ver **nota técnica 55** |
+| `importeSchema`, `servicioSchema` | `src/lib/validations/servicio.schema.ts` | Texto → importe válido, con mensajes claros. Lo usan el formulario y la acción de servidor; manda la del servidor |
+| **`navItemVisible`** | `src/constants/nav-items.ts` | ¿Se muestra este ítem del menú? Acepta un permiso o una lista (alcanza con uno); con lista vacía, no |
 | `LeyendaGrafico`, `GraficoSoloImpresion` y los estilos comunes | `src/components/shared/grafico-comun.tsx` | Lo que comparten los gráficos de Estadísticas y de Métricas: ticks, tooltip, leyenda en HTML, y el envoltorio, tamaño y escalado del gráfico que solo se imprime (nota 48) |
 | `ControlSegmentado` | `src/components/shared/control-segmentado.tsx` | Dos o tres opciones cortas y excluyentes (Día / Semana / Mes). Sin estado propio: el valor lo decide quien lo usa. Dos tamaños: el normal y el táctil, de 40 px de alto. Lo usa el turnero en el celular; ⚠ Estadísticas todavía dibuja el suyo a mano y puede adoptarlo. |
 | `BotonImprimir` | `src/components/shared/boton-imprimir.tsx` | El botón "Imprimir" de las páginas imprimibles. Solo llama a la impresión del navegador; qué sale en el papel lo decide cada página |
@@ -1381,7 +1452,7 @@ todos nacieron de encontrar el mismo criterio duplicado y divergido en varios ar
    Components/Actions. Queda solo `use-view-mode.ts`, que tiene lógica real (preferencia
    mosaico/lista en localStorage).
 2. **Permisos legacy:** `puede_ver_historias` / `puede_editar_agenda` (Bloque 2) fueron
-   reemplazados por los 12 granulares; siguen en la tabla por compatibilidad.
+   reemplazados por los granulares; siguen en la tabla por compatibilidad.
 3. **`profiles.matricula`** (TEXT) deprecada → usar `matriculas` (JSONB).
 4. **`proxy.ts` es el middleware** en esta versión de Next (función `proxy()` + `config.matcher`).
    **No crear `middleware.ts`.** Para rutas públicas, editar `publicRoutes` en `proxy.ts`.
@@ -1398,18 +1469,19 @@ todos nacieron de encontrar el mismo criterio duplicado y divergido en varios ar
    el mismo error estaba copiado en `schema.sql`. Los dos se corrigieron.
    **Hoy el punto de partida es `supabase/migrations/000_baseline.sql`** — ver la sección
    *Documentación del proyecto*.
-7. **Migraciones nuevas: numerar desde 052.** El historial archivado llega hasta la `047`, y la
+7. **Migraciones nuevas: numerar desde 053.** El historial archivado llega hasta la `047`, y la
    **`048`** (drop de `turnos.color`, aplicada el 2026-08-25) vive suelta en
    `supabase/migrations/`, al lado del baseline. Su
    numeración **no se reinicia ni se renumera**. Una migración nueva va en
    `supabase/migrations/` (al lado del baseline, **no** dentro de `_historico/`) y sigue la
-   cuenta: `052`, `053`… El orden efectivo para un entorno nuevo es `000_baseline.sql` y
+   cuenta: `053`, `054`… El orden efectivo para un entorno nuevo es `000_baseline.sql` y
    después las que se hayan agregado — ⚠ **la 048 NO**: su efecto ya está incorporado al
    baseline, que refleja el estado de producción.
    **La `049` SÍ** (función `estadisticas_consultorio`, aplicada el 2026-12-14): es posterior
    al baseline y el baseline no la incluye. **La `050` también** (RLS y privilegios de
    `profiles`, aplicada en diciembre de 2026). **Y la `051`** (inmutabilidad en la base,
-   aplicada el 2026-12-21). Un entorno nuevo es baseline + 049 + 050 + 051.
+   aplicada el 2026-12-21) **y la `052`** (Finanzas: permisos y servicios, aplicada el
+   2026-12-28). Un entorno nuevo es baseline + 049 + 050 + 051 + 052.
 8. **Migración 025 (seguridad):** `verificar_documento` ya **no expone** DNI completo ni
    contenido clínico (devuelve DNI enmascarado, fija `search_path`, y solo `service_role`
    puede ejecutarla); se dropearon dos RLS huérfanas en `consultas` que salteaban los
@@ -1810,7 +1882,7 @@ todos nacieron de encontrar el mismo criterio duplicado y divergido en varios ar
       **falso**, porque el permiso lo tenía. El `motivo` deja que cada llamador responda la verdad.
     - **El permiso puede ser UNO o un ARRAY, y el array es OR** (alcanza tener cualquiera). Existe
       para la lectura de la agenda, donde la RLS pide `ver_turnos` OR `gestionar_turnos` desde las
-      migraciones 037/039. **No cuesta una query extra**: los 12 permisos ya vienen proyectados.
+      migraciones 037/039. **No cuesta una query extra**: los permisos ya vienen proyectados.
     - **Criterio FAIL-CLOSED:** `!profile[permiso]`, **nunca `permiso === false`**. Ante un valor
       inesperado deniega en vez de permitir. El **médico no chequea permiso**: acceso total, igual
       que `check_permiso()` en la base.
@@ -2478,7 +2550,7 @@ todos nacieron de encontrar el mismo criterio duplicado y divergido en varios ar
       agendar, el de pedidos de emitir documentos).
     - ⚠ **LOS DOS DETALLES QUE LO HACEN FUNCIONAR, y sin los cuales no sirve:**
       1. **Admin client (bypass RLS), no el de sesión.** Quien gestiona la agenda **puede no
-         tener `ver_pacientes`** —son 12 permisos independientes—, y con el cliente de sesión la
+         tener `ver_pacientes`** —los permisos son independientes entre sí—, y con el cliente de sesión la
          RLS le escondería la fila: el chequeo devolvería un falso *"no existe"* para un paciente
          que **sí** es del tenant.
       2. **`.eq('creado_por', tenantMedicoId)`.** Es **lo que lo convierte en validación de
@@ -2887,3 +2959,39 @@ todos nacieron de encontrar el mismo criterio duplicado y divergido en varios ar
       ascendente y sin tope propio. Si un paciente pasara de 1.000 (nota 46), se perderían
       las **más recientes** y un período corto quedaría vacío. Al 2026-12-21 el paciente con
       más consultas tenía 25.
+55. **DINERO EN EL CÓDIGO, Y TABLAS NUEVAS QUE NACEN CON TODO ABIERTO.** Aprendido en la
+    primera rama de Finanzas (migración 052, diciembre de 2026).
+    - **La moneda es un dato, en un solo archivo** (`lib/finanzas/moneda.ts`): código,
+      formato, símbolo y separadores. Hoy peso argentino. Nada más en el código debería
+      escribir "$" ni asumir el formato.
+    - **Un importe se guarda con dos decimales** (`numeric(12,2)`, tope 9.999.999.999,99) y
+      viaja como número. ⚠ **No se suman importes en JavaScript:** los decimales binarios
+      dan centavos de más o de menos. Las sumas van en la base.
+    - **Leer un importe escrito por una persona** (`parseImporte`), en formato argentino:
+      - "1.500" es mil quinientos: un punto seguido de exactamente tres dígitos es de miles;
+      - un solo punto con uno o dos dígitos detrás es decimal ("40000.50");
+      - con punto y coma, solo el orden argentino ("1.500,25"); el inglés se rechaza;
+      - **más de dos decimales se rechaza, no se redondea**, y no hay signo;
+      - lo ambiguo devuelve "no es un importe" en vez de adivinar.
+      ⚠ La base sí redondea en silencio un tercer decimal. La app nunca se lo manda.
+    - **El precio viaja al servidor como texto** y lo interpreta la misma función allá. El
+      formulario la usa para avisar antes de enviar, pero manda la del servidor.
+    - ⚠⚠ **Una tabla nueva nace con TODOS los privilegios para `anon` y `authenticated`**,
+      por los privilegios por defecto del esquema `public` (incluido TRUNCATE, que no pasa
+      por RLS). Toda migración que cree una tabla tiene que hacer, en este orden: activar
+      RLS, **revocar todo** a esos dos roles y conceder solo lo necesario, con UPDATE por
+      columna si hay columnas que el usuario no debe tocar. `servicios` es el molde.
+    - **Orden de despliegue de una migración ADITIVA: primero la migración.** Es el caso
+      inverso al de la nota 53. El código nuevo pide las columnas nuevas al cargar el
+      perfil, en toda página; sin la migración esa lectura falla, el layout no encuentra
+      el perfil y **manda a todos a la vinculación de asistentes, médicos incluidos**.
+    - ⚠ **Trampa de los guiones de prueba: la base es Postgres 17 y las copias
+      descartables suelen ser versiones anteriores.** Un chequeo del guion de la 052 pasó en
+      Postgres 14 y falló en la base real: concatenaba un texto con una columna del catálogo
+      de tipo carácter interno (`polcmd`), y en 17 eso es ambiguo. Se arregla convirtiendo a
+      texto de forma explícita. Regla: en un guion, todo lo que se concatena del catálogo
+      lleva su conversión a texto, y un chequeo que falla con un error de sintaxis o de
+      tipos **es un error del guion**, no de la migración: se verifica aparte.
+    - ⚠ **Conocido y sin resolver:** cuando el médico le cambia un permiso a un asistente,
+      el asistente lo ve recién al recargar. El refresco en vivo no puede funcionar porque
+      `profiles` no está publicada para Realtime. Ver `PENDIENTES.md`.

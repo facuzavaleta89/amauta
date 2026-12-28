@@ -87,6 +87,8 @@ export default async function PerfilPage() {
     ver_certificados:     profile.ver_certificados     ?? PERMISOS_DEFAULT.ver_certificados,
     crear_certificados:   profile.crear_certificados   ?? PERMISOS_DEFAULT.crear_certificados,
     acceso_mensajeria:    profile.acceso_mensajeria    ?? PERMISOS_DEFAULT.acceso_mensajeria,
+    registrar_cobros:     profile.registrar_cobros     ?? PERMISOS_DEFAULT.registrar_cobros,
+    ver_finanzas:         profile.ver_finanzas         ?? PERMISOS_DEFAULT.ver_finanzas,
   }
 
   return (
