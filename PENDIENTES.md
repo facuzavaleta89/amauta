@@ -40,8 +40,8 @@ decidido**: es el punto de partida para cuando se llegue a ese paso.
    - **✅ El turnero en el celular** (2026-12-18, pedido desde el uso real): un toque crea,
      botón "Nuevo turno" y vistas Día / Semana / Mes. Quedan observaciones abiertas más
      abajo en este bloque.
-   - **⬜ Después: Contabilidad**,
-     que sigue sin definir.
+   - **🔶 Finanzas — EN CURSO** (antes "Contabilidad"). Diseño cerrado el 2026-12-21;
+     hecha la base (migración 052, 2026-12-28). Ver *Finanzas*, más abajo en este bloque.
 3. **⬜ Generalización de la app** a otras profesiones de la salud (nutricionistas,
    psiquiatras, psicólogos, médicos clínicos…). **Decidido:** apunta a un **producto abierto,
    con registro y cobro**, no a invitar a mano a unos pocos colegas.
@@ -216,17 +216,59 @@ Lo relevado contra la base el 2026-12-14 (conteo global, **cuentas de prueba inc
 - ✅ La ruta vacía `pacientes/[id]/evolucion` se borró el 2026-12-16: la reemplaza
   `pacientes/[id]/metricas`.
 
-**Contabilidad — SIN DEFINIR.** No se construye hasta responder:
+**Finanzas — EN CURSO** (se llamaba "Contabilidad"; el nombre cambió porque es gestión del
+consultorio, no contabilidad formal). Reglas: `CLAUDE.md` → regla de negocio 18.
 
-1. ¿Los cobros son particulares, por obra social, o las dos cosas?
-2. ¿Se cobra en el momento, o hay cobros que llegan después?
-3. ¿Solo cobros, o también gastos del consultorio?
-4. ¿El asistente que registra un cobro puede ver los totales?
+Las cuatro preguntas que frenaban el arranque se respondieron el 2026-12-21, relevando cómo
+lo resuelven otras plataformas:
 
-Lo único dicho hasta ahora: **quien registra un cobro puede ser el médico o el asistente**.
-*Propuesta:* una caja simple (ingresos y egresos con monto, fecha, medio de pago, concepto y
-paciente opcional) es una tanda razonable; cobros diferidos de obras sociales o facturación
-electrónica son otro proyecto. Va a necesitar permisos nuevos.
+1. *¿Particular, obra social o las dos?* Las dos, separadas dentro de cada atención.
+2. *¿En el momento o después?* Las dos: una obra social paga meses más tarde, y un paciente
+   puede quedar debiendo.
+3. *¿También gastos?* Sí.
+4. *¿Qué ve el asistente?* Registra cobros y ve la caja del día; los totales y los reportes
+   van con un permiso aparte.
+
+Etapas:
+
+- **🔶 Etapa 1 — cobros y caja del día.**
+  - **✅ Rama 1 — la base** (`feat/finanzas-servicios`, 2026-12-28, migración 052): los
+    permisos `registrar_cobros` y `ver_finanzas`, la entrada del menú y la lista de
+    servicios con precio.
+  - **⬜ Rama 2 — cobrar.** Registrar un cobro desde el turno o desde el paciente, y la
+    caja del día en `/finanzas`. Lleva las tablas de dinero y las funciones de la base
+    que las escriben. Al hacerla:
+    - sumar la deuda al conteo que impide borrar un paciente, y la clave foránea en
+      RESTRICT (nota técnica 53);
+    - ofrecer solo servicios activos;
+    - hacer cumplir en la base que, sin `ver_finanzas`, solo se ven los movimientos del
+      día y lo que debe cada paciente.
+- **⬜ Etapa 2 — cuenta del paciente:** deudas, saldos a favor, cobros parciales y estado
+  de cuenta imprimible.
+- **⬜ Etapa 3 — gastos y reportes:** ingresos por medio de pago, por servicio y por
+  pagador; gastos por categoría; resultado; pendiente de cobro. Imprimir y exportar.
+- **⬜ Etapa 4 — obras sociales:** lo pendiente por cada una, lo presentado y lo cobrado,
+  con sus descuentos. **⬜ FALTA UN DATO:** cómo se le factura hoy a las obras sociales en
+  el consultorio real, directo o a través de un círculo o colegio médico que liquida.
+
+Afuera, a propósito, y sumable después sin rehacer nada:
+
+- **Factura electrónica de ARCA.** Es una integración fiscal por cada profesional. Queda
+  previsto un campo para anotar el número de la factura emitida por fuera.
+- **Presentación a obras sociales en sus formatos oficiales.**
+- **Cobro en línea**, **paquetes de sesiones** y **arqueo de caja**.
+- **Listas propias de medios de pago y de categorías de gasto** por profesional: arrancan
+  como una lista común.
+
+Observaciones de la rama 1:
+
+- **⬜ El asistente ve un cambio de permisos recién al recargar.** Anterior a esta rama y
+  vale para todos los permisos. `layout-shell.tsx` se suscribe a los cambios de su perfil,
+  pero la tabla `profiles` no está publicada para Realtime (verificado en el catálogo el
+  2026-12-28), así que el aviso nunca llega. Puede resolverse publicando la tabla, o ser
+  parte del problema de Realtime ya diferido: hay que mirarlo junto con ese.
+- **⬜ `nav-items.ts` declara su propio tipo de rol** en vez de importar el de los tipos
+  compartidos. Son iguales; es prolijidad.
 
 **Generalización — lo relevado** (2026-12-03):
 
