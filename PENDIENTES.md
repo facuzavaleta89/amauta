@@ -40,6 +40,8 @@ decidido**: es el punto de partida para cuando se llegue a ese paso.
    - **✅ El turnero en el celular** (2026-12-18, pedido desde el uso real): un toque crea,
      botón "Nuevo turno" y vistas Día / Semana / Mes. Quedan observaciones abiertas más
      abajo en este bloque.
+   - **✅ Privilegios que nadie usaba** (2026-12-28, migración 054). Ver Bloque B →
+     *Aislamiento por tenant a nivel base de datos*.
    - **🔶 Finanzas — EN CURSO** (antes "Contabilidad"). Diseño cerrado el 2026-12-21;
      hecha la etapa 1, cobros y caja del día (migraciones 052 y 053, 2026-12-28). Sigue la
      cuenta del paciente. Ver *Finanzas*, más abajo en este bloque.
@@ -2734,11 +2736,26 @@ Información Pública**). Hallazgos:
     la próxima rama que pase por ese archivo.
   - **Si dos personas actúan a la vez** (una carga una consulta mientras otra borra al
     paciente), ahora la base lo frena, pero la app responde un error genérico.
-- **⬜ ENDURECIMIENTO GENERAL (anotado el 2026-12-16) — privilegios por defecto del esquema.**
-  `anon` y `authenticated` reciben **todos** los privilegios sobre cada tabla nueva, incluido
-  TRUNCATE, que no pasa por RLS. Hoy no es alcanzable (la API no lo expone), pero conviene
-  revocarlo en todas las tablas y en los privilegios por defecto, y quitarle a `anon` toda
-  escritura.
+- **✅ RESUELTO (migración 054, 2026-12-28) — privilegios que nadie usaba.** Sin sesión ya
+  no hay ningún privilegio sobre el esquema público; con sesión quedó solo leer y escribir
+  filas (fuera TRUNCATE, que no pasa por RLS, y otros tres); las funciones auxiliares de
+  las políticas ya no se ejecutan sin sesión; y los privilegios por defecto de las tablas
+  nuevas quedaron igual de acotados. Ver `CLAUDE.md` → nota técnica 57. Lo que dejó abierto:
+  - **⬜ Con sesión, las funciones auxiliares contestan sobre cualquier usuario.** Quien
+    conozca el id de otro usuario puede averiguar su rol, su consultorio y sus permisos,
+    aunque sea de otro consultorio. Gravedad baja (los ids no son públicos), pero cuenta
+    para un producto abierto. La salida es que solo contesten sobre el propio usuario o
+    el propio consultorio; hay que revisarlo contra todas las políticas que las usan.
+  - **⬜ Borrar `check_asistente_ver_hc` y `check_asistente_editar_agenda`.** Ninguna
+    política ni función las usa. Con ellas pueden irse las dos columnas viejas de
+    `profiles` que leen, si tampoco las usa el código.
+  - **⬜ Una función nueva sigue naciendo ejecutable por cualquiera.** No se puede cambiar
+    por esquema. Queda como regla de cada migración (nota técnica 56).
+  - **⬜ Menor:** en algunas tablas un usuario con sesión conserva el privilegio de
+    escribir aunque ninguna política se lo permita (por ejemplo, el catálogo de obras
+    sociales). No es un hueco; quitarlo las dejaría con las dos barreras.
+  - **⬜ Menor:** las cuatro funciones de trigger siguen ejecutables por cualquiera. La API
+    no las expone.
 - **⬜ MENOR — varias políticas de UPDATE no tienen `WITH CHECK` explícito.** No es un hueco
   (sin él se reusa el `USING`), pero escribirlo las hace legibles. Y `avatar_url` quedó en el
   GRANT de `profiles` aunque la app no la escribe.
