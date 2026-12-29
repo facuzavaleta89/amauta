@@ -594,10 +594,13 @@ Estadísticas**: salen de un único archivo compartido. Un cambio ahí afecta a 
 
 ## Finanzas
 
-Sección nueva, en construcción (`CLAUDE.md` → regla de negocio 18). Hoy tiene una sola
-pantalla; cuando haya más, la entrada del menú va a llevar a la caja del día.
+Sección nueva, en construcción (`CLAUDE.md` → regla de negocio 18). Hoy tiene dos
+pantallas: la caja del día, que es adonde lleva el menú, y los servicios.
 
 - **En el menú:** "Finanzas", después de Estadísticas.
+- **Navegación de la sección:** debajo del encabezado, dos enlaces, "Caja" y "Servicios",
+  con el mismo aspecto que el control segmentado. Son enlaces y no botones: cada uno es
+  una página.
 - **Los importes** se escriben con el signo de pesos, un espacio que no se corta, punto de
   miles y coma decimal. Los centavos se muestran solo si los hay ("$ 40.000", pero
   "$ 40.000,50"), porque los aranceles suelen ser redondos. En una columna van alineados
@@ -627,6 +630,84 @@ quedaría muy lejos del nombre.
 - **Eliminar pide confirmación** con el molde destructivo de la app, y sugiere desactivar.
 - **Lista vacía:** una frase que explica para qué sirve y, para el médico, el botón "Crear
   el primer servicio". Para el asistente, que los carga el titular.
+
+### La caja del día
+
+Lo que entró en un día. A todo el ancho de la página, porque la lista tiene varias columnas.
+
+- **Encabezado:** el título "Caja" y, como descripción, el día escrito en largo; si es hoy,
+  empieza con "Hoy,". A la derecha, el botón principal "Registrar cobro", solo para quien
+  puede registrar.
+- **Navegación de días**, en la misma fila que Caja / Servicios y alineada a la derecha:
+  día anterior, un selector de fecha, día siguiente y "Hoy". El día siguiente y "Hoy" se
+  apagan estando en hoy. El selector no navega mientras se escribe: lo hace con Enter, con
+  el botón "Ir" o al salir del campo. **Solo la ve quien puede mirar otros días.**
+- **Totales:** una tarjeta "Total del día" y una por cada medio de pago que tuvo
+  movimientos, de mayor a menor. No hay tarjetas en cero.
+- **Movimientos**, en orden de registro:
+  - en pantallas medianas y grandes, una tabla: hora, paciente, concepto, medio, importe,
+    quién lo registró y la acción;
+  - en el celular, una lista apilada: arriba la hora, el paciente y el importe; debajo el
+    concepto; al pie el medio, quién lo registró y la acción.
+  - El paciente es un enlace a su ficha. Si quien mira no puede ver pacientes, un guion.
+  - Debajo del concepto, en texto secundario: la obra social y, si se anotó, cuánto cubre;
+    el número de comprobante y la nota.
+  - El importe va alineado a la derecha, con cifras del mismo ancho.
+  - Si el cobro se cargó otro día que el de la caja, la hora es un guion y la fecha real
+    aparece al pasar el mouse.
+- **Anulado:** la fila queda tachada y apagada, y no suma. La insignia "Anulado" y el
+  motivo **no se apagan**, para que se lean.
+- **Anular** es un botón de texto en el color destructivo, en la fila. Abre la confirmación
+  con el molde destructivo de la app, más un campo **Motivo** obligatorio. El error del
+  servidor queda dentro del diálogo.
+- **Día sin cobros:** el estado vacío de la app, con una frase y el botón de registrar si
+  corresponde.
+- **Si la caja no se puede cargar:** un aviso en el tono de advertencia, con el motivo. La
+  página no se rompe.
+
+### Registrar un cobro
+
+Un formulario que se usa en tres lugares: en un diálogo propio (desde la caja y desde la
+ficha del paciente) y **dentro del modal del turno**, como una vista más. En el turno no
+se abre un segundo diálogo: cambia el contenido del mismo, igual que el alta rápida de
+paciente, y el encabezado pasa a decir "Registrar cobro".
+
+- **Todos los controles miden 40 px de alto**, en cualquier tamaño de pantalla: se llena
+  con el paciente adelante y muchas veces desde el teléfono.
+- **Orden de los campos:** paciente, servicio, cómo se atendió, lo que paga el paciente, lo
+  que cubre la obra social, medio de pago, fecha, número de comprobante y nota.
+- **Paciente:** su nombre, fijo. Desde la caja hay un paso previo de búsqueda, y junto al
+  nombre un enlace "Cambiar".
+- **Servicio:** un desplegable con los servicios activos y su precio, y al final "Otro
+  concepto", que muestra un campo de texto. **No viene ninguno elegido.** Sin servicios
+  cargados, solo el campo de texto y, para el médico, un enlace para cargarlos.
+- **Cómo se atendió:** control segmentado "Particular" / "Con obra social", a todo el
+  ancho. **Solo aparece si la ficha del paciente tiene obra social**, y viene marcado "Con
+  obra social", con el nombre debajo.
+- **Paga el paciente:** con la misma ayuda que el precio de un servicio ("Se guarda como
+  $ 40.000.", o el motivo si no es un importe).
+  - En "Particular", elegir un servicio carga su precio, **sin pisar lo que se escribió**.
+  - En "Con obra social" **no se carga nada**, y un precio cargado solo se borra al cambiar.
+- **Medio de pago:** una fila de opciones que baja a dos renglones si no entra. **Ninguna
+  viene marcada.** La elegida va en el color primario.
+- **Fecha:** solo para quien puede elegirla. Por defecto hoy, nunca futura.
+- **Pie:** a la izquierda, "Entra a la caja:" con el importe; a la derecha, "Cancelar" y
+  "Registrar cobro". En el celular, el texto va arriba y los botones abajo, a lo ancho.
+- **Errores:** los de cada campo aparecen junto al campo después del primer intento de
+  envío; el del importe, desde que se escribe. El botón de registrar **no se apaga** por
+  errores: se aprieta y muestra qué falta. Un error del servidor queda dentro del
+  formulario, sin cerrarlo.
+- **Mientras se envía**, todo se apaga y el diálogo no se puede cerrar.
+- **Paciente archivado:** un aviso en el tono de advertencia y el formulario apagado.
+
+En el modal del turno, debajo de las acciones rápidas, hay un bloque **"Cobro"** con el
+mismo marco: el botón "Cobrar", en el tamaño chico de los botones de arriba, o la marca
+**"Cobrado"** en el tono de éxito. Con cambios sin guardar el botón se apaga, con su
+leyenda. **Sin permiso para cobrar, el bloque no se dibuja** (no va apagado): es la
+diferencia con el resto del modal, donde lo que falta se muestra apagado.
+
+En la ficha del paciente, "Cobrar" va con los accesos rápidos, después de "Ver turnos".
+Tampoco se dibuja sin el permiso; con el paciente archivado va apagado.
 
 ---
 
