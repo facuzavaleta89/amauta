@@ -2564,6 +2564,57 @@ GRANT  EXECUTE ON FUNCTION public.check_rate_limit(TEXT, INT, INT) TO postgres;
 --   SELECT relname, relreplident FROM pg_class WHERE relname = 'mensajes_internos';
 
 
+-- ┌──────────────────────────────────────────────────────────────────────────┐
+-- │ PRIVILEGIOS — lo que se quitó porque nadie lo usaba (migración 054)        │
+-- └──────────────────────────────────────────────────────────────────────────┘
+-- Aplicada el 2026-12-28. Ver CLAUDE.md → nota técnica 57. ⚠ Requiere Postgres 17.
+--   · Sin sesión (`anon`): NINGÚN privilegio sobre tablas ni secuencias de `public`. La
+--     app no hace nada sin sesión contra las tablas.
+--   · Con sesión (`authenticated`): solo SELECT, INSERT, UPDATE y DELETE, donde la RLS lo
+--     deje. Fuera TRUNCATE (no pasa por RLS), REFERENCES, TRIGGER y MAINTAIN.
+--   · Las funciones auxiliares de las políticas: solo con sesión y para el servidor.
+--   · `rate_limits`: ningún usuario. `turnos_audit_log`: solo lectura.
+--   · Los privilegios POR DEFECTO de lo que cree `postgres` en `public`: igual de acotados.
+--     ⚠ Para las funciones no hay equivalente por esquema: cada migración le quita PUBLIC
+--     a las que crea.
+--   · ⚠ Las sentencias de abajo van AL FINAL a propósito: valen sobre todo lo que este
+--     archivo crea más arriba. Los GRANT puntuales de cada tabla (servicios, cargos,
+--     cobros, los UPDATE por columna) no se pisan.
+-- ── 1. Funciones auxiliares: solo con sesión ────────────────────────────────
+REVOKE ALL ON FUNCTION public.get_medico_id()                      FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.get_user_role(uuid)                  FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.get_user_medico_id(uuid)             FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.check_permiso(uuid, text)            FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.check_asistente_ver_hc(uuid)         FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.check_asistente_editar_agenda(uuid)  FROM PUBLIC, anon;
+
+GRANT EXECUTE ON FUNCTION public.get_medico_id()                     TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.get_user_role(uuid)                 TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.get_user_medico_id(uuid)            TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.check_permiso(uuid, text)           TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.check_asistente_ver_hc(uuid)        TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.check_asistente_editar_agenda(uuid) TO authenticated, service_role;
+
+-- ── 2. Sin sesión: nada en `public` ─────────────────────────────────────────
+REVOKE ALL ON ALL TABLES    IN SCHEMA public FROM anon;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM anon;
+
+-- ── 3. Con sesión: fuera lo que la API nunca usa (TRUNCATE no pasa por RLS) ──
+REVOKE TRUNCATE, REFERENCES, TRIGGER, MAINTAIN ON ALL TABLES IN SCHEMA public FROM authenticated;
+
+-- ── 4. Tablas que un usuario nunca escribe ──────────────────────────────────
+REVOKE ALL ON public.rate_limits FROM authenticated;
+REVOKE INSERT, UPDATE, DELETE ON public.turnos_audit_log FROM authenticated;
+
+-- ── 5. Lo que se cree de ahora en más ───────────────────────────────────────
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
+  REVOKE ALL ON TABLES FROM anon;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
+  REVOKE ALL ON SEQUENCES FROM anon;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
+  REVOKE TRUNCATE, REFERENCES, TRIGGER, MAINTAIN ON TABLES FROM authenticated;
+
+
 -- ============================================================================
 -- FIN DEL SNAPSHOT
 -- ============================================================================

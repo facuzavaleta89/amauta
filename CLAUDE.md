@@ -45,7 +45,8 @@ ver `PENDIENTES.md`).
 > **Hoja de ruta vigente (diciembre de 2026):** 1) estética y funciones chicas —✅ hecho—,
 > 2) secciones nuevas —✅ Estadísticas; ✅ Métricas del paciente, con períodos;
 > ✅ cerrados los dos huecos de `profiles` (migración 050); ✅ el turnero en el celular;
-> ✅ la base obliga la conservación de lo cerrado (migración 051); 🔶 Finanzas en curso
+> ✅ la base obliga la conservación de lo cerrado (migración 051); ✅ fuera los privilegios
+> que nadie usaba (migración 054); 🔶 Finanzas en curso
 > (migraciones 052 y 053: permisos, servicios, cobros y caja del día; sigue la cuenta del
 > paciente)—, 3) generalización a otras profesiones de la salud. El detalle está en
 > `PENDIENTES.md` → *Hoja de ruta*.
@@ -1366,6 +1367,27 @@ la hoja de ruta de diciembre (`PENDIENTES.md` → *Hoja de ruta*). ⚠ **Ninguna
   - la validación del cobro, con el código real, en 23 casos;
   - la pantalla, a mano con el consultorio de prueba.
 
+**SEGURIDAD — fuera los privilegios que nadie usaba, CON migración 054** (2026-12-28).
+- **`fix/privilegios-sin-uso`.** Solo una migración: no lleva código. No cambia datos,
+  tablas, políticas ni el cuerpo de ninguna función; quita permisos dados de más.
+- **Qué había** (relevado en el catálogo ese día):
+  - cinco funciones auxiliares se podían ejecutar **sin sesión**, y contestaban el rol, el
+    consultorio y los permisos de cualquier usuario cuyo id se les pasara;
+  - los visitantes sin sesión tenían todos los privilegios sobre 21 tablas (los frenaba
+    solo la RLS);
+  - con y sin sesión se podía vaciar una tabla de un golpe, que no pasa por la RLS.
+- **Qué quedó:** esas funciones, solo con sesión; sin sesión, **nada** en el esquema
+  público; con sesión, solo leer y escribir filas; y las tablas que se creen de ahora en
+  más ya nacen así. Detalle y lo que no resuelve: **nota técnica 57**.
+- **Antes se comprobó que la app no hace nada sin sesión contra las tablas:** el ingreso y
+  el registro van por el servicio de autenticación, y la verificación pública de
+  documentos y el cron usan la clave de servicio.
+- **Cómo se probó:** en una réplica local en Postgres 17, un guion de 49 chequeos (antes
+  de la migración fallan los 27 de seguridad; después pasan todos) y, de nuevo, los 88 del
+  guion de cobros. Después, el mismo guion en la base real y un recorrido a mano de la
+  app: ingreso, cada sección, abrir un archivo guardado, crear y borrar un turno, el
+  asistente, y la verificación pública de un documento sin sesión.
+
 **Pendiente:** ver `PENDIENTES.md` (pulidos finales en tres bloques: Funcional,
 Seguridad, Estético), la **migración de región de Supabase** (⚠ ya hay pacientes reales
 cargados), el bucket **`difusion`** (aún no creado; `documentos` y `estudios`
@@ -1550,20 +1572,21 @@ todos nacieron de encontrar el mismo criterio duplicado y divergido en varios ar
    el mismo error estaba copiado en `schema.sql`. Los dos se corrigieron.
    **Hoy el punto de partida es `supabase/migrations/000_baseline.sql`** — ver la sección
    *Documentación del proyecto*.
-7. **Migraciones nuevas: numerar desde 054.** El historial archivado llega hasta la `047`, y la
+7. **Migraciones nuevas: numerar desde 055.** El historial archivado llega hasta la `047`, y la
    **`048`** (drop de `turnos.color`, aplicada el 2026-08-25) vive suelta en
    `supabase/migrations/`, al lado del baseline. Su
    numeración **no se reinicia ni se renumera**. Una migración nueva va en
    `supabase/migrations/` (al lado del baseline, **no** dentro de `_historico/`) y sigue la
-   cuenta: `054`, `055`… El orden efectivo para un entorno nuevo es `000_baseline.sql` y
+   cuenta: `055`, `056`… El orden efectivo para un entorno nuevo es `000_baseline.sql` y
    después las que se hayan agregado — ⚠ **la 048 NO**: su efecto ya está incorporado al
    baseline, que refleja el estado de producción.
    **La `049` SÍ** (función `estadisticas_consultorio`, aplicada el 2026-12-14): es posterior
    al baseline y el baseline no la incluye. **La `050` también** (RLS y privilegios de
    `profiles`, aplicada en diciembre de 2026). **Y la `051`** (inmutabilidad en la base,
    aplicada el 2026-12-21), **la `052`** (Finanzas: permisos y servicios) **y la `053`**
-   (Finanzas: cobros y caja del día), las dos aplicadas el 2026-12-28. Un entorno nuevo
-   es baseline + 049 + 050 + 051 + 052 + 053.
+   (Finanzas: cobros y caja del día) **y la `054`** (quitar privilegios sin uso), las tres
+   aplicadas el 2026-12-28. Un entorno nuevo es baseline + 049 + 050 + 051 + 052 + 053 +
+   054. ⚠ La 054 **requiere Postgres 17** (nota técnica 57).
 8. **Migración 025 (seguridad):** `verificar_documento` ya **no expone** DNI completo ni
    contenido clínico (devuelve DNI enmascarado, fija `search_path`, y solo `service_role`
    puede ejecutarla); se dropearon dos RLS huérfanas en `consultas` que salteaban los
@@ -3058,6 +3081,8 @@ todos nacieron de encontrar el mismo criterio duplicado y divergido en varios ar
       ⚠ La base sí redondea en silencio un tercer decimal. La app nunca se lo manda.
     - **El precio viaja al servidor como texto** y lo interpreta la misma función allá. El
       formulario la usa para avisar antes de enviar, pero manda la del servidor.
+    - ⚠ *Desde la migración 054 (nota 57) los privilegios por defecto son más chicos; la
+      regla de abajo sigue valiendo igual.*
     - ⚠⚠ **Una tabla nueva nace con TODOS los privilegios para `anon` y `authenticated`**,
       por los privilegios por defecto del esquema `public` (incluido TRUNCATE, que no pasa
       por RLS). Toda migración que cree una tabla tiene que hacer, en este orden: activar
@@ -3139,3 +3164,54 @@ todos nacieron de encontrar el mismo criterio duplicado y divergido en varios ar
       usuario del token y las tablas que toca), se aplica la migración y se simula cada
       rol. El guion para la base real se prueba primero ahí, incluida la comprobación de
       que **detecta** un permiso roto. ⚠ Sigue valiendo la trampa de versiones de la nota 55.
+57. **PRIVILEGIOS: LO QUE VIENE DADO POR DEFECTO, Y QUIÉN NECESITA QUÉ.** Migración 054
+    (diciembre de 2026). Complementa las notas 55 y 56.
+    - **Hay dos barreras, y conviene que estén las dos.** El **privilegio** dice si un rol
+      puede tocar una tabla; la **RLS** dice qué filas. Durante mucho tiempo la app se
+      apoyó solo en la segunda: los visitantes sin sesión tenían todos los privilegios y
+      los frenaba que ninguna política les aplicara.
+    - ⚠ **Un visitante sin sesión no necesita nada en el esquema público.** El ingreso y el
+      registro van por el servicio de autenticación; la verificación pública de documentos
+      y el cron usan la clave de servicio. **Si alguna vez una pantalla sin sesión necesita
+      leer una tabla, hay que darle ese permiso a propósito**, y pensarlo dos veces: lo
+      habitual en esta app es resolverlo en el servidor con la clave de servicio.
+      - Consecuencia visible: una consulta sin sesión ya no devuelve una lista vacía;
+        devuelve un error de permisos.
+    - **Qué tiene un usuario con sesión:** leer, insertar, modificar y borrar filas, donde
+      la RLS lo deje. Nada más. Vaciar una tabla de un golpe no pasa por la RLS, y por eso
+      se quitó, junto con otros tres privilegios que la API no usa.
+      - `rate_limits` no la toca ningún usuario, y el registro de auditoría de turnos es
+        de solo lectura: los escribe la base.
+    - **Las funciones auxiliares de las políticas** (`get_medico_id`, `get_user_role`,
+      `get_user_medico_id`, `check_permiso`) las ejecutan solo los usuarios con sesión y el
+      servidor. Tienen que poder ejecutarlas, porque **las políticas RLS corren con los
+      permisos de quien consulta**, también las de los archivos guardados.
+      - ⚠ **Sin resolver:** un usuario con sesión puede preguntarles por el rol o los
+        permisos de **otro** usuario si conoce su id. Cerrarlo es cambiar el cuerpo de
+        funciones que usan todas las políticas. Ver `PENDIENTES.md` → Bloque B.
+      - Las dos `check_asistente_*` ya no las usa nadie: son anteriores a los permisos
+        granulares. Quedan para borrar.
+      - Las funciones de trigger no se tocaron: la API no las expone, y una de ellas la
+        dispara el servicio de autenticación al registrarse alguien.
+    - **Los privilegios por defecto se cambiaron**, para lo que se cree de ahora en más en
+      el esquema público: sin sesión, nada; con sesión, solo filas.
+      - ⚠ **No releva de la regla de la nota 55:** una tabla nueva sigue teniendo que
+        activar RLS y conceder solo lo necesario. Es un piso, no un reemplazo.
+      - ⚠ **Para las funciones no hay un equivalente por esquema:** una función nueva
+        sigue naciendo ejecutable por cualquiera, y cada migración tiene que quitárselo a
+        mano (nota 56).
+    - ⚠ **Requiere Postgres 17:** uno de los privilegios que quita no existe en versiones
+      anteriores. La base real es 17; una copia local más vieja no puede aplicar la 054.
+    - **Ya hay cómo probar en la misma versión que producción.** Además del Postgres del
+      entorno de trabajo (versión 16), se puede levantar un Postgres 17 dentro de un
+      programa, instalado desde el registro de paquetes, y correr ahí las migraciones y
+      los guiones tal cual. Con eso la trampa de versiones de la nota 55 deja de ser un
+      riesgo: los guiones de la 053 y de la 054 se probaron en 17 antes de ir a la base.
+      - Lo que una réplica local **no** tiene son los servicios de Supabase: archivos,
+        autenticación y la API. Una migración de privilegios se cierra recorriendo la app
+        a mano, y lo que más importa mirar es **abrir un archivo guardado**.
+    - **Cómo se releva antes de quitar un privilegio:** qué roles lo tienen, qué políticas
+      aplican a cada rol, qué funciones llaman las políticas y con qué permisos corren, y
+      qué hace el código en las rutas sin sesión. Y el guion de prueba tiene que mostrar
+      las dos cosas: que lo que se quiso cerrar quedó cerrado y que **lo demás sigue
+      andando**.
