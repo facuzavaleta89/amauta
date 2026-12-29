@@ -46,7 +46,8 @@ ver `PENDIENTES.md`).
 > 2) secciones nuevas —✅ Estadísticas; ✅ Métricas del paciente, con períodos;
 > ✅ cerrados los dos huecos de `profiles` (migración 050); ✅ el turnero en el celular;
 > ✅ la base obliga la conservación de lo cerrado (migración 051); 🔶 Finanzas en curso
-> (migración 052: permisos y servicios; sigue registrar cobros)—, 3) generalización a otras profesiones de la salud. El detalle está en
+> (migraciones 052 y 053: permisos, servicios, cobros y caja del día; sigue la cuenta del
+> paciente)—, 3) generalización a otras profesiones de la salud. El detalle está en
 > `PENDIENTES.md` → *Hoja de ruta*.
 
 ---
@@ -85,7 +86,7 @@ Node LTS 20+. Tailwind v4 se configura en `src/app/globals.css` con `@theme`
       /dashboard /pacientes /turnero /pedidos /certificados /difusion
       /recetas /perfil /notas /mensajes /notificaciones /sin-acceso
       /estadisticas  → solo médico, solo lectura (regla 16)
-      /finanzas      → sección nueva, en construcción (regla 18). Hoy: /finanzas/servicios
+      /finanzas      → la caja del día (regla 18) · /finanzas/servicios (servicios y aranceles)
       /pacientes/[id]/metricas → evolución de los parámetros del paciente (regla 17)
     /api             → Route Handlers (CRUD, PDF, cron, difusión)
     /onboarding      → flujo de vinculación de asistentes
@@ -116,7 +117,10 @@ Node LTS 20+. Tailwind v4 se configura en `src/app/globals.css` con `@theme`
                        (regla 17, nota 50): catalogo.ts · calculos.ts · mediciones.ts ·
                        metricas.ts · formato.ts · periodo.ts y preajustes.ts (períodos de
                        Métricas, nota 54)
-    /finanzas        → moneda.ts (la moneda como dato, formateo y lectura de importes — nota 55)
+    /finanzas        → moneda.ts (la moneda como dato, formateo y lectura de importes — nota 55) ·
+                       medios-pago.ts (la lista de medios de pago, como dato) · financiador.ts
+                       (el único lugar donde está escrito "obra social") · errores.ts (de la
+                       clave de error de la base a un texto — nota 56)
     /utils           → format-date.ts (zona AR: formateo y conversión, notas 18 y 41) ·
                        dias-calendario.ts (aritmética de días y rangos, nota 54) · cn.ts ·
                        verificar-permiso.ts
@@ -155,6 +159,7 @@ resuelve el tenant del usuario actual.
 | `solicitudes_asistente` | Workflow de vinculación (onboarding). Unicidad **parcial** (`WHERE estado='pendiente'`, mig. 034): el historial ya no bloquea una solicitud nueva | — |
 | `notas` | Notas personales por usuario | `user_id` |
 | `servicios` | Lo que cobra cada profesional, con su precio (mig. **052**). Primera tabla de Finanzas. Nombre único por consultorio sin distinguir mayúsculas ni espacios. Se **desactiva** en vez de borrarse cuando ya se usó (regla 18) | `medico_id` |
+| `cargos` / `cobros` | El dinero (mig. **053**). `cargos`: lo que se **debe** por una atención, repartido entre el paciente y un tercero que paga ("financiador": obra social, prepaga, mutual). `cobros`: lo que **entró**, con fecha y medio de pago; cada cobro pertenece a un cargo. ⚠ **Nadie escribe directo**: `authenticated` solo tiene lectura, y se escriben únicamente con las funciones `registrar_cobro` y `anular_cobro`. No se editan ni se borran: se **anulan**. Lectura: con `ver_finanzas`, todo; con solo `registrar_cobros`, **únicamente lo de hoy** (regla 18, nota 56) | `medico_id` |
 | `mensajes_internos` / `mensajes_lecturas` | Mensajería interna (individual/grupal). `ultima_actividad_at` (mig. **047**) es la columna por la que ORDENA y PAGINA la bandeja; la mantiene el trigger `mensajes_actividad_trigger` (ver nota 30). Sus 4 políticas exigen `acceso_mensajeria` + tenant desde la mig. **046** (ver nota 29). En la publicación `supabase_realtime` (mig. 023) y con `REPLICA IDENTITY FULL` (mig. 032), pero ⚠ la entrega en vivo **NO funciona y quedó DIFERIDA** — causa acotada a infraestructura de Supabase (ver `PENDIENTES.md` → Bloque A y `schema.sql` → REALTIME). ⚠ `mensajes_lecturas` **quedó FUERA de la 046 a propósito** (nota 29) y **no tiene política de UPDATE**: los upserts van con `ignoreDuplicates` | `medico_id` / `user_id` |
 | `notificaciones` | Avisos del sistema para el médico (turno agendado, recordatorio enviado). Estructura verificada y reconstruida en `schema.sql`; ⚠ **sigue sin migración fuente** | `medico_id` |
 
@@ -192,6 +197,11 @@ cliente de **sesión** — ver regla de negocio 16 y nota técnica 46.
 > Lo que `tsc` **no** ve son los `select` escritos como texto y la lista blanca: si falta
 > uno, el permiso se guarda pero no tiene efecto. El panel de `/perfil` y el contexto de
 > permisos recorren los grupos, así que toman los nuevos solos.
+
+> ⚠ **`registrar_cobros` no alcanza solo: necesita también `ver_pacientes`** (migración 053).
+> No se le cobra a alguien que no se puede ver. Lo exige la función `registrar_cobro` en la
+> base, y la etiqueta del permiso en `/perfil` lo avisa. Es el primer permiso que depende
+> de otro.
 
 > ⚠ La columna se llama **`editar_pacientes`** (no `gestionar_pacientes`).
 > El RLS valida con `check_permiso()`, que retorna TRUE para `role='medico'`
@@ -653,7 +663,8 @@ cliente de **sesión** — ver regla de negocio 16 y nota técnica 46.
       dos consultas con valores cargados. Sirve en la medida en que se carguen.
     - Cómo se ve: `DESIGN.md` → *Métricas del paciente*.
 18. **Finanzas: qué es, qué no es y cómo se construye** (diciembre de 2026). Sección nueva,
-    en ramas. **Hoy existe solo la base** (migración 052): los permisos y los servicios.
+    en ramas. **Hoy existen** los permisos y los servicios (migración 052), y **cobrar y la
+    caja del día** (migración 053).
     - **Qué es:** la gestión del dinero del consultorio —qué se cobra, quién debe, cuánto
       entró y cuánto se gastó—. **Qué no es:** contabilidad formal, registro fiscal ni
       factura electrónica. Por eso se llama "Finanzas" y no "Contabilidad".
@@ -664,29 +675,63 @@ cliente de **sesión** — ver regla de negocio 16 y nota técnica 46.
       prepaga, ART, empresa); los pagos llegan después, a veces meses después y a veces
       en partes. Si solo se anotaran cobros, lo pendiente no existiría en ningún lado.
     - **Dos permisos para asistentes:** `registrar_cobros` y `ver_finanzas` (totales y
-      reportes). El médico tiene siempre los dos. La intención, que la rama de cobros tiene
-      que hacer cumplir **en la base**: quien solo registra cobros puede saber los
-      movimientos del día y lo que debe cada paciente, **no** los totales del consultorio.
+      reportes). El médico tiene siempre los dos.
+      - Quien **solo registra** ve **únicamente lo de hoy**: no puede mirar otros días ni
+        cargar un cobro con otra fecha. **Lo obliga la base**, no la pantalla.
+      - Con `ver_finanzas` se ven todos los días.
+      - ⚠ Registrar cobros **necesita además `ver_pacientes`**.
     - **Servicios y aranceles** (`/finanzas/servicios`): lo que cobra cada profesional, con
       su precio. Los define cada uno; no hay lista fija ni supuestos de especialidad.
       - **Solo el médico** los crea, edita, desactiva y elimina. El asistente con
         cualquiera de los dos permisos ve la lista, sin acciones.
       - **Un servicio usado no se borra: se desactiva.** Uno inactivo se conserva, pero no
-        se va a ofrecer al registrar un cobro.
-      - El precio de la lista es el **vigente**. Cada cobro va a guardar su propio importe:
-        cambiar la lista no altera lo ya registrado.
+        se ofrece al registrar un cobro.
+      - El precio de la lista es el **vigente**. Cada cobro guarda su propio importe y su
+        propio concepto: cambiar la lista no altera lo ya registrado.
       - No puede haber dos con el mismo nombre en un consultorio, sin distinguir mayúsculas
         ni espacios. El precio puede ser cero.
+    - **Cobrar** (desde un turno, desde la ficha del paciente o desde la caja):
+      - se registra en un solo paso **la atención y su pago**. En esta etapa el paciente
+        paga su parte **completa** y con **un solo medio de pago**;
+      - el concepto es un **servicio activo** de la lista (y entonces se copia su nombre) o
+        un **texto libre**. El importe se puede cambiar: el precio de la lista es una
+        sugerencia;
+      - **particular o con obra social.** Con obra social se anota lo que paga el paciente
+        y, si se sabe, lo que cubre la obra social. ⚠ **Lo que cubre la obra social no
+        entra a la caja**: queda anotado en el cargo, para la etapa de obras sociales. La
+        obra social **es la de la ficha del paciente** en ese momento, copiada por nombre;
+      - ⚠ **Hoy no se puede registrar una atención que la obra social cubre entera** (el
+        paciente no paga nada): no hay cobro que registrar. Llega con la etapa de obras
+        sociales;
+      - **un turno admite un solo cobro vigente.** Es la barrera contra el doble cobro. Un
+        segundo concepto del mismo turno se cobra desde la ficha, sin asociarlo al turno;
+      - **la fecha es hoy.** Solo el médico, o quien tenga `ver_finanzas`, puede cargar un
+        cobro con una fecha anterior. Nunca futura;
+      - a un paciente **archivado** no se le registran cobros;
+      - el medio de pago **hay que elegirlo** (no viene uno marcado), y con obra social el
+        importe **no se autocompleta** con el precio del servicio. Las dos cosas son a
+        propósito: el coseguro casi nunca es el arancel, y la caja por medio de pago solo
+        sirve si el medio es el real.
+    - **Un cobro no se edita ni se borra: se anula**, con motivo (como los documentos).
+      Queda a la vista, tachado, y deja de sumar. Anular un cobro anula también su cargo.
+      - El **médico** anula cualquiera. El **asistente**, solo lo que registró **él** y solo
+        **el mismo día** en que lo registró.
+      - Anulado el cobro de un turno, el turno se puede volver a cobrar.
+    - **La caja del día** (`/finanzas`): lo que entró ese día. Total, total por medio de
+      pago y la lista de movimientos, con los anulados a la vista. Los totales cuentan solo
+      lo vigente.
+    - **Un paciente o un servicio con cobros no se puede borrar** (se archiva o se
+      desactiva). Los anulados también cuentan: siguen siendo un registro. Borrar un turno
+      cobrado no borra el cobro: queda sin turno.
+    - ⚠ **El dinero se escribe solo a través de funciones de la base**, que hacen la
+      operación entera o nada y validan todo ellas mismas. Ver **nota técnica 56**.
     - **Decisiones tomadas para lo que viene** (todavía sin construir):
-      - un cobro **no se edita ni se borra: se anula**, con motivo (como los documentos);
-      - los movimientos de dinero se van a escribir **solo a través de funciones de la
-        base**, que hacen la operación entera o nada y validan las sumas;
       - los medios de pago y las categorías de gasto son listas, no reglas fijas;
       - cada atención guarda qué profesional la hizo, aunque hoy sea siempre el titular.
-    - **Etapas:** 1) cobros y caja del día (la base ya está; falta cobrar) · 2) cuenta del
-      paciente · 3) gastos y reportes · 4) obras sociales. Detalle y lo que queda afuera:
+    - **Etapas:** 1) cobros y caja del día (✅ hecha) · 2) cuenta del paciente · 3) gastos
+      y reportes · 4) obras sociales. Detalle y lo que queda afuera:
       `PENDIENTES.md` → *Finanzas*.
-    - Cómo se ve: `DESIGN.md` → *Finanzas*. Dinero en el código: **nota técnica 55**.
+    - Cómo se ve: `DESIGN.md` → *Finanzas*. Dinero en el código: **notas técnicas 55 y 56**.
 
 ---
 
@@ -1293,6 +1338,34 @@ la hoja de ruta de diciembre (`PENDIENTES.md` → *Hoja de ruta*). ⚠ **Ninguna
   el catálogo. Los importes, con el código real: casos sueltos y 200.000 de ida y vuelta.
   La pantalla, a mano con el consultorio de prueba.
 
+**FINANZAS — rama 2, cobrar y la caja del día, CON migración 053** (2026-12-28).
+- **`feat/finanzas-cobros`.** Se puede registrar un cobro desde el turno, desde la ficha
+  del paciente y desde la caja; y `/finanzas` dejó de redirigir: es la caja del día.
+  Reglas: regla de negocio 18. Cómo está hecho: **nota técnica 56**.
+- **Migración 053**, aplicada el 2026-12-28 y verificada en el catálogo ese día: las
+  tablas `cargos` y `cobros` (solo lectura para los usuarios), la función `hoy_ar()` y
+  las cuatro de Finanzas: `registrar_cobro`, `anular_cobro`, `turno_tiene_cobro` y
+  `caja_del_dia`.
+- **Código nuevo:** las acciones de servidor de `finanzas/actions.ts`; el formulario de
+  cobro en dos piezas (el formulario solo, y el diálogo que lo envuelve); la caja con sus
+  totales, sus movimientos y la navegación de días; una navegación de sección Caja /
+  Servicios; y un buscador de pacientes chico, solo para el diálogo de cobro.
+- **En el turnero**, el modal tiene una tercera vista (el cobro), con el mismo mecanismo
+  que el alta rápida de paciente (nota 40): no hay dos diálogos anidados.
+- **`importeSchema` pasó a salir de una fábrica** (`importe.schema.ts`) que comparten los
+  servicios y los cobros. Servicios se comporta igual.
+- **El borrado de pacientes cuenta los cargos**, para responder el rechazo de siempre y
+  no un error del servidor.
+- **Cómo se probó:**
+  - la migración, antes de aplicarla, en una base local con la misma estructura: 102
+    chequeos de roles y permisos, y dos cobros simultáneos del mismo turno (entra uno);
+  - un guion de 88 chequeos para la base real, que se revierte solo: probado en la base
+    local, donde además detectó permisos alterados a propósito;
+  - el archivo de la migración que se aplicó es idéntico, byte a byte, al probado;
+  - la validación de precios vieja contra la nueva, en 200.025 entradas: sin diferencias;
+  - la validación del cobro, con el código real, en 23 casos;
+  - la pantalla, a mano con el consultorio de prueba.
+
 **Pendiente:** ver `PENDIENTES.md` (pulidos finales en tres bloques: Funcional,
 Seguridad, Estético), la **migración de región de Supabase** (⚠ ya hay pacientes reales
 cargados), el bucket **`difusion`** (aún no creado; `documentos` y `estudios`
@@ -1380,7 +1453,7 @@ organización** (no consolidar en un archivo, no crear uno por entidad).
 | `nota.ts` | `Nota` (+`Insert`/`Update`) |
 | `parametros.ts` | Tipos **genéricos** del catálogo y de las métricas: `ParametroDef`, `OrigenParametro`, `ModuloParametros`, `MetricaCompuestaDef`, `CatalogoParametros`, `RangoCarga`, `Medicion`, `MetricaDef`. ⚠ `clave` y `modulo` son `string` y **no** uniones de literales, a propósito: tienen que aceptar parámetros que todavía no existen en el código. Los literales viven en el catálogo concreto (nota 50) |
 | `estadisticas.ts` | `EstadisticasConsultorio` (⚠ la forma del **`jsonb`** que devuelve la RPC, **no** una fila de tabla), `EstadisticasPorEstado`, `EstadisticasIntervalo`, `Granularidad`, `PeriodoClave`. Se valida en el servidor con `estadisticasConsultorioSchema` (`lib/validations/estadisticas.schema.ts`), que está anotado con el tipo: si uno cambia y el otro no, deja de compilar |
-| `finanzas.ts` | `Servicio` (la fila) y `ServicioFormInput` (lo que manda el formulario: el precio viaja **como texto** y lo interpreta el servidor) |
+| `finanzas.ts` | `Servicio` (la fila) y `ServicioFormInput` (lo que manda el formulario: el precio viaja **como texto** y lo interpreta el servidor). De los cobros: `CobroFormInput` (los importes también como texto), `DatosParaCobro` y `ServicioParaCobro` (lo que necesita el formulario de un paciente), y `CajaDelDia`, `MovimientoCaja`, `TotalPorMedio`, `EstadoCobro` (⚠ la forma del **`jsonb`** que devuelve `caja_del_dia`, **no** filas de tabla; se valida en el servidor con `cajaDelDiaSchema`, anotado con el tipo) |
 | `periodo.ts` | Lo que comparten los períodos de Estadísticas y de Métricas: `RangoDias` (un rango de días con sus dos instantes; antes `RangoPeriodo`, privado de Estadísticas) y `PreajustePeriodo` (clave, etiqueta y meses). `PeriodoMetricas` vive en `parametros.ts`, porque es de Métricas |
 | `index.ts` | **barrel** — solo `export *`, sin declaraciones propias |
 
@@ -1434,7 +1507,15 @@ todos nacieron de encontrar el mismo criterio duplicado y divergido en varios ar
 | **`armarMetricas`**, `metricasConDatos`, `resolverMetrica`, `agruparPorModulo`, `medicionesDeMetrica`, `resumenSerie` | `src/lib/parametros/metricas.ts` | Qué se grafica y cómo se elige. **Reciben el catálogo por argumento**, no lo importan: mañana se les pasa el de cada profesional |
 | `formatValor`, `formatCambio` | `src/lib/parametros/formato.ts` | Un valor con los decimales de su parámetro, coma decimal y unidad |
 | **`MONEDA`**, `formatMoneda`, `parseImporte`, `importeParaInput`, `IMPORTE_MAXIMO` | `src/lib/finanzas/moneda.ts` | La moneda como **dato** en un solo lugar, y el ida y vuelta entre un importe y su texto. Neutro y puro. ⚠ **Sin aritmética de importes en JS:** las sumas van en la base. Ver **nota técnica 55** |
-| `importeSchema`, `servicioSchema` | `src/lib/validations/servicio.schema.ts` | Texto → importe válido, con mensajes claros. Lo usan el formulario y la acción de servidor; manda la del servidor |
+| `importeSchema`, `servicioSchema` | `src/lib/validations/servicio.schema.ts` | Texto → importe válido, con mensajes claros. Lo usan el formulario y la acción de servidor; manda la del servidor. Desde la rama de cobros, `importeSchema` sale de la fábrica de abajo |
+| **`crearImporteSchema`**, `crearImporteOpcionalSchema` | `src/lib/validations/importe.schema.ts` | **Fábrica** de validaciones para un importe tipeado: recibe cómo se nombra ("El precio", "Lo que paga el paciente") y si admite cero. Un solo criterio de lectura y un solo juego de mensajes para servicios y cobros. La opcional devuelve vacío como "no se sabe" |
+| `cobroSchema`, `motivoAnulacionSchema`, `esDiaDeCajaValido` | `src/lib/validations/cobro.schema.ts` | La validación del formulario de cobro y del motivo de anulación, con los mismos límites que las tablas. ⚠ Es para dar mensajes claros: **la que decide es la base**. `esDiaDeCajaValido` también valida el día pedido por URL en la caja |
+| `cajaDelDiaSchema` | `src/lib/validations/caja.schema.ts` | Comprueba en el servidor la forma de lo que devuelve `caja_del_dia`, antes de pasarlo a la pantalla. Mismo criterio que Estadísticas (nota 46) |
+| **`MEDIOS_PAGO`**, `esMedioPago` | `src/lib/finanzas/medios-pago.ts` | Los medios de pago que se ofrecen, **como dato**. Se guarda el mismo texto que se muestra, copiado en cada cobro: cambiar la lista no cambia lo ya registrado |
+| **`FINANCIADOR`** | `src/lib/finanzas/financiador.ts` | Cómo se le nombra al usuario el tercero que paga. ⚠ El **único** lugar donde está escrito "obra social": en el código, los tipos y la base se llama "financiador" |
+| **`mensajeErrorFinanzas`**, `MENSAJE_FINANZAS` | `src/lib/finanzas/errores.ts` | De la **clave** con la que rechaza una función de Finanzas (`finanzas.algo`) al texto para el usuario. Un solo lugar para los textos; los reusa la validación para que el mismo problema diga lo mismo lo detecte quien lo detecte. Ver **nota técnica 56** |
+| `CobroForm`, `CobroDialog`, `BotonCobrar` | `src/components/finanzas/cobro-form.tsx` y `cobro-dialog.tsx` | El formulario de cobro **sin diálogo** (lo usa el modal del turno, por intercambio de vista), el diálogo que lo envuelve (con un paso de búsqueda si no hay paciente) y el botón que lo abre desde una página de servidor |
+| `FinanzasNav` | `src/components/finanzas/finanzas-nav.tsx` | La navegación Caja / Servicios, con enlaces. Va debajo del encabezado en las páginas de la sección |
 | **`navItemVisible`** | `src/constants/nav-items.ts` | ¿Se muestra este ítem del menú? Acepta un permiso o una lista (alcanza con uno); con lista vacía, no |
 | `LeyendaGrafico`, `GraficoSoloImpresion` y los estilos comunes | `src/components/shared/grafico-comun.tsx` | Lo que comparten los gráficos de Estadísticas y de Métricas: ticks, tooltip, leyenda en HTML, y el envoltorio, tamaño y escalado del gráfico que solo se imprime (nota 48) |
 | `ControlSegmentado` | `src/components/shared/control-segmentado.tsx` | Dos o tres opciones cortas y excluyentes (Día / Semana / Mes). Sin estado propio: el valor lo decide quien lo usa. Dos tamaños: el normal y el táctil, de 40 px de alto. Lo usa el turnero en el celular; ⚠ Estadísticas todavía dibuja el suyo a mano y puede adoptarlo. |
@@ -1469,19 +1550,20 @@ todos nacieron de encontrar el mismo criterio duplicado y divergido en varios ar
    el mismo error estaba copiado en `schema.sql`. Los dos se corrigieron.
    **Hoy el punto de partida es `supabase/migrations/000_baseline.sql`** — ver la sección
    *Documentación del proyecto*.
-7. **Migraciones nuevas: numerar desde 053.** El historial archivado llega hasta la `047`, y la
+7. **Migraciones nuevas: numerar desde 054.** El historial archivado llega hasta la `047`, y la
    **`048`** (drop de `turnos.color`, aplicada el 2026-08-25) vive suelta en
    `supabase/migrations/`, al lado del baseline. Su
    numeración **no se reinicia ni se renumera**. Una migración nueva va en
    `supabase/migrations/` (al lado del baseline, **no** dentro de `_historico/`) y sigue la
-   cuenta: `053`, `054`… El orden efectivo para un entorno nuevo es `000_baseline.sql` y
+   cuenta: `054`, `055`… El orden efectivo para un entorno nuevo es `000_baseline.sql` y
    después las que se hayan agregado — ⚠ **la 048 NO**: su efecto ya está incorporado al
    baseline, que refleja el estado de producción.
    **La `049` SÍ** (función `estadisticas_consultorio`, aplicada el 2026-12-14): es posterior
    al baseline y el baseline no la incluye. **La `050` también** (RLS y privilegios de
    `profiles`, aplicada en diciembre de 2026). **Y la `051`** (inmutabilidad en la base,
-   aplicada el 2026-12-21) **y la `052`** (Finanzas: permisos y servicios, aplicada el
-   2026-12-28). Un entorno nuevo es baseline + 049 + 050 + 051 + 052.
+   aplicada el 2026-12-21), **la `052`** (Finanzas: permisos y servicios) **y la `053`**
+   (Finanzas: cobros y caja del día), las dos aplicadas el 2026-12-28. Un entorno nuevo
+   es baseline + 049 + 050 + 051 + 052 + 053.
 8. **Migración 025 (seguridad):** `verificar_documento` ya **no expone** DNI completo ni
    contenido clínico (devuelve DNI enmascarado, fija `search_path`, y solo `service_role`
    puede ejecutarla); se dropearon dos RLS huérfanas en `consultas` que salteaban los
@@ -2995,3 +3077,65 @@ todos nacieron de encontrar el mismo criterio duplicado y divergido en varios ar
     - ⚠ **Conocido y sin resolver:** cuando el médico le cambia un permiso a un asistente,
       el asistente lo ve recién al recargar. El refresco en vivo no puede funcionar porque
       `profiles` no está publicada para Realtime. Ver `PENDIENTES.md`.
+56. **EL DINERO SE ESCRIBE SOLO POR FUNCIONES DE LA BASE.** Aprendido en la rama de cobros
+    (migración 053, diciembre de 2026). Es el primer lugar de la app donde un usuario **no
+    puede escribir una tabla ni siquiera con permiso**.
+    - **Por qué.** Un cobro son dos filas que tienen que nacer juntas (el cargo y el cobro)
+      con reglas entre ellas. Con escritura directa, cada regla habría que repetirla en una
+      política, y aun así una fila podría quedar sin la otra. Con una función, la operación
+      es entera o no es, y las reglas están en un solo lugar.
+    - **Cómo.** `cargos` y `cobros` solo tienen lectura para los usuarios. Se escriben con:
+      - `registrar_cobro(...)`: crea el cargo y su cobro;
+      - `anular_cobro(id, motivo)`: anula el cobro y su cargo.
+      Corren con los privilegios del dueño y **hacen ellas mismas todos los chequeos**:
+      sesión, consultorio, permisos, que el paciente, el servicio y el turno sean del
+      consultorio, importes, fecha. ⚠ Una función así **saltea la RLS**: lo que no chequee
+      ella, no lo chequea nadie.
+    - **Los errores salen con una clave estable** en el mensaje (`finanzas.turno_ya_cobrado`,
+      `finanzas.sin_permiso`…), con código de permiso o de regla. La app **traduce la clave
+      a un texto en un solo archivo** (`lib/finanzas/errores.ts`). Una clave nueva en la
+      base sin su texto cae en un mensaje genérico y queda en el log.
+    - **Leer es distinto: ahí sí manda la RLS.**
+      - `caja_del_dia(fecha)` corre con los permisos de **quien la llama**. Por eso
+        respeta sola la regla de "solo hoy" y la de los pacientes: a quien no tiene
+        `ver_pacientes`, el nombre del paciente le llega vacío y la caja muestra un guion.
+      - `turno_tiene_cobro(turno)` es la excepción: corre con privilegios del dueño y
+        devuelve **solo sí o no**. Hace falta porque quien solo registra no ve los cobros
+        de otros días, y sin ella un turno cobrado ayer se le mostraría como "sin cobrar".
+    - ⚠ **Una función nueva nace ejecutable por cualquiera**, visitantes sin sesión
+      incluidos: es el comportamiento de Postgres, igual que las tablas de la nota 55. Toda
+      migración que cree una función tiene que quitarle la ejecución al público y dársela
+      solo a los usuarios con sesión.
+    - **"Hoy" lo resuelve la base** (`hoy_ar()`), no el servidor de la app. La app manda
+      la fecha vacía cuando es hoy, también al pedir la caja: así no hay un cobro que caiga
+      en otro día por la diferencia de relojes cerca de la medianoche. ⚠ `hoy_ar()` es el
+      **único lugar de la base** donde está escrita la zona horaria para Finanzas: cuando
+      la zona sea de cada profesional, cambia ahí.
+    - **Los importes no se redondean en silencio.** La base rechaza un tercer decimal en
+      vez de redondearlo (la nota 55 advierte que una columna sí redondea).
+    - **Las sumas de la caja vienen hechas de la base.** La pantalla no suma importes, ni
+      siquiera para mostrar un total: el pie del formulario muestra lo que paga el
+      paciente, no "paciente más obra social".
+    - **Una regla declarada vale más que una chequeada.** Tres cosas están en la tabla y no
+      solo en la función, para que ni un error futuro de la función pueda romperlas:
+      - un turno, como mucho un cargo vigente (índice único parcial). Es lo que resuelve
+        dos cobros **al mismo tiempo**: el chequeo previo de la función no alcanza;
+      - un cobro es del mismo consultorio y del mismo paciente que su cargo (clave foránea
+        compuesta);
+      - una anulación está completa (quién, cuándo y por qué) o no está.
+    - **Copiar en el momento lo que puede cambiar.** El concepto, el nombre de la obra
+      social y el medio de pago se guardan como texto en el cobro. Renombrar un servicio,
+      cambiarle la obra social al paciente o sacar un medio de la lista no reescribe lo ya
+      cobrado.
+    - **Permiso que depende de otro.** `registrar_cobros` exige además `ver_pacientes`. Se
+      pide igual en la función, en las acciones de servidor y en lo que la pantalla ofrece
+      (nota 24: el chequeo de la app pide lo mismo que la base).
+    - ⚠ **Dos criterios de "hoy" que hoy coinciden.** Lo que ve quien solo registra se
+      decide por la **fecha del cobro**; lo que puede anular, por el **día en que lo
+      registró**. Coinciden porque ese usuario solo puede registrar con fecha de hoy. Si
+      eso cambiara, hay que alinearlos.
+    - **Cómo probar una migración así.** Postgres está disponible en el entorno de trabajo:
+      se arma una base local con la estructura mínima (los roles, la función que lee el
+      usuario del token y las tablas que toca), se aplica la migración y se simula cada
+      rol. El guion para la base real se prueba primero ahí, incluida la comprobación de
+      que **detecta** un permiso roto. ⚠ Sigue valiendo la trampa de versiones de la nota 55.

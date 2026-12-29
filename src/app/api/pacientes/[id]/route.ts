@@ -205,6 +205,10 @@ export async function DELETE(request: NextRequest, { params }: RouteContext) {
       'pedidos',
       'certificados',
       'recetas',
+      // Cobros (migración 053): la FK de `cargos` es RESTRICT, así que sin este
+      // conteo el DELETE fallaría con un 500 en vez del 409 de siempre. `cobros`
+      // no hace falta: todo cobro pertenece a un cargo del mismo paciente.
+      'cargos',
     ] as const
 
     const counts = await Promise.all(

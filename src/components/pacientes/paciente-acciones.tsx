@@ -131,8 +131,8 @@ export function PacienteAcciones({ patientId, patientName, archivado }: Paciente
             </AlertDialogTitle>
             <AlertDialogDescription>
               Solo es posible eliminar pacientes cargados por error, <strong>sin ninguna actuación
-              registrada</strong> (consultas, historia clínica, estudios, turnos, pedidos o
-              certificados). Si <strong>{patientName}</strong> tiene actuaciones, la eliminación se
+              registrada</strong> (consultas, historia clínica, estudios, turnos, pedidos,
+              certificados o cobros). Si <strong>{patientName}</strong> tiene actuaciones, la eliminación se
               rechazará y deberás <strong>archivarlo</strong> en su lugar. Esta acción no se puede
               deshacer.
             </AlertDialogDescription>
