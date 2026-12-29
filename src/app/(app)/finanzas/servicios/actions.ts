@@ -24,8 +24,8 @@ const RUTA = '/finanzas/servicios'
 const SOLO_TITULAR = 'Solo el titular del consultorio puede modificar los servicios.'
 const NO_ENCONTRADO = 'No se encontró el servicio. Recargá la página.'
 const NOMBRE_REPETIDO = 'Ya hay un servicio con ese nombre en el consultorio.'
-// ⚠ Previsto para la rama de cobros: la FK de los cobros hacia `servicios` va a
-// rechazar el borrado de un servicio usado con 23503.
+// La FK `cargos.servicio_id` (migración 053, ON DELETE RESTRICT) rechaza con 23503
+// el borrado de un servicio que ya se usó en un cobro.
 const TIENE_COBROS = 'No se puede eliminar porque tiene cobros asociados; desactivalo.'
 
 type Resultado = { error: string | null }

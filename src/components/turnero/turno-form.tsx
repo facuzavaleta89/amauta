@@ -4,7 +4,7 @@ import React, { useState, useEffect, useRef } from 'react'
 import Link from 'next/link'
 import { useForm, useFormState } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { Loader2, CalendarPlus, Trash2, FileText, UserPlus } from 'lucide-react'
+import { Loader2, CalendarPlus, Trash2, FileText, UserPlus, Wallet, CheckCircle2 } from 'lucide-react'
 import { CATEGORIA_STYLES, CATEGORIAS } from '@/constants/turno-categorias'
 import { ESTADO_STYLES, ESTADOS } from '@/constants/turno-estados'
 import { toast } from 'sonner'
@@ -15,6 +15,8 @@ import { cn } from '@/lib/utils'
 import { usePermisos } from '@/contexts/permisos-context'
 import type { PacienteBusqueda, TurnoConPaciente, TurnoEstado } from '@/types'
 import { AltaRapidaPaciente } from './alta-rapida-paciente'
+import { CobroForm } from '@/components/finanzas/cobro-form'
+import { turnoTieneCobro } from '@/app/(app)/finanzas/actions'
 
 import {
   Dialog,
@@ -148,6 +150,11 @@ export function TurnoFormModal({ open, onOpenChange, initialDates, initialData, 
   // Acciones rápidas de estado. ⚠ SOLO UX, igual que los dos de arriba: el PATCH y la RLS
   // `turnos_update` ya exigen `gestionar_turnos`. Sin el permiso la fila se ve apagada.
   const puedeGestionarTurnos = tienePermiso('gestionar_turnos')
+  // Cobrar el turno. ⚠ A diferencia de los de arriba, sin los permisos el bloque NO se
+  // dibuja (quien no cobra no tiene por qué verlo). Son los dos que pide
+  // `registrar_cobro` en la base, que es la que decide. No depende de
+  // `gestionar_turnos` ni del estado del turno.
+  const puedeCobrar = tienePermiso('registrar_cobros') && tienePermiso('ver_pacientes')
 
   // Vista activa del modal. ⚠ Es un INTERCAMBIO DE VISTA dentro del mismo DialogContent, no
   // un Dialog anidado: dos <Dialog> de Radix traerían dos overlays, dos trampas de foco y
@@ -156,6 +163,14 @@ export function TurnoFormModal({ open, onOpenChange, initialDates, initialData, 
   // formulario del turno conserva fecha, hora, motivo y notas mientras se da de alta.
   const [modoAlta, setModoAlta] = useState(false)
   const [nombreParaAlta, setNombreParaAlta] = useState('')
+  // Tercera vista del modal: el formulario de cobro. Mismo mecanismo que el alta: el
+  // formulario del turno se desmonta y conserva lo tipeado en su `useForm`.
+  const [modoCobro, setModoCobro] = useState(false)
+  // Hay un cobro enviándose: el modal no se cierra a mitad.
+  const [cobroOcupado, setCobroOcupado] = useState(false)
+  // ¿El turno ya tiene un cobro? Se guarda con el id del turno al que corresponde,
+  // así una respuesta vieja nunca se lee como la de otro turno.
+  const [estadoCobro, setEstadoCobro] = useState<{ turnoId: string; cobrado: boolean } | null>(null)
 
   const form = useForm<TurnoFormData>({
     resolver: zodResolver(turnoSchema),
@@ -218,6 +233,16 @@ export function TurnoFormModal({ open, onOpenChange, initialDates, initialData, 
     : []
   const accionesDeshabilitadas = ocupado || !puedeGestionarTurnos || isDirty
 
+  // ── Cobro del turno ──────────────────────────────────────────
+  // Se cobra al paciente GUARDADO del turno (`initialData`), no al que esté elegido en
+  // el formulario: con cambios sin guardar el botón va apagado.
+  const turnoGuardadoId = initialData?.id ?? null
+  const pacienteGuardadoId = initialData?.paciente_id ?? null
+  const muestraCobro =
+    turnoGuardadoId !== null && esTurnoMedicoGuardado && !!pacienteGuardadoId && puedeCobrar
+  // `null` = consultando.
+  const cobrado = estadoCobro && estadoCobro.turnoId === turnoGuardadoId ? estadoCobro.cobrado : null
+
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
       if (wrapperRef.current && !wrapperRef.current.contains(event.target as Node)) {
@@ -227,6 +252,23 @@ export function TurnoFormModal({ open, onOpenChange, initialDates, initialData, 
     document.addEventListener("mousedown", handleClickOutside)
     return () => document.removeEventListener("mousedown", handleClickOutside)
   }, [])
+
+  // Al abrir un turno cobrable, ¿ya tiene un cobro? Ante un error la acción devuelve
+  // `false` (se ofrece "Cobrar"); la base impide igual el doble cobro.
+  useEffect(() => {
+    if (!open || !muestraCobro || turnoGuardadoId === null) return
+    let cancelado = false
+    turnoTieneCobro(turnoGuardadoId)
+      .then((tiene) => {
+        if (!cancelado) setEstadoCobro({ turnoId: turnoGuardadoId, cobrado: tiene })
+      })
+      .catch(() => {
+        if (!cancelado) setEstadoCobro({ turnoId: turnoGuardadoId, cobrado: false })
+      })
+    return () => {
+      cancelado = true
+    }
+  }, [open, muestraCobro, turnoGuardadoId])
 
   useEffect(() => {
     // `cancelled` cubre lo que `clearTimeout` NO puede: ese solo cancela el timeout
@@ -323,6 +365,9 @@ export function TurnoFormModal({ open, onOpenChange, initialDates, initialData, 
       // vista de alta en vez del formulario del turno.
       setModoAlta(false)
       setNombreParaAlta('')
+      // Idem con el cobro; y lo consultado se descarta, para volver a preguntarlo al abrir.
+      setModoCobro(false)
+      setEstadoCobro(null)
     }
   }, [initialDates, initialData, open, form])
 
@@ -476,14 +521,16 @@ export function TurnoFormModal({ open, onOpenChange, initialDates, initialData, 
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={(abierto) => { if (abierto || !cobroOcupado) onOpenChange(abierto) }}>
       <DialogContent className="sm:max-w-[480px] max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <div className="flex items-center gap-2">
             <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/10">
               {modoAlta
                 ? <UserPlus className="h-4 w-4 text-primary" />
-                : <CalendarPlus className="h-4 w-4 text-primary" />}
+                : modoCobro
+                  ? <Wallet className="h-4 w-4 text-primary" />
+                  : <CalendarPlus className="h-4 w-4 text-primary" />}
             </div>
             <div>
               {/* El encabezado refleja en qué vista está el modal: es el único indicio de
@@ -491,18 +538,37 @@ export function TurnoFormModal({ open, onOpenChange, initialDates, initialData, 
               <DialogTitle>
                 {modoAlta
                   ? 'Nuevo paciente'
-                  : initialData ? 'Editar Evento' : 'Nuevo Evento'}
+                  : modoCobro
+                    ? 'Registrar cobro'
+                    : initialData ? 'Editar Evento' : 'Nuevo Evento'}
               </DialogTitle>
               <DialogDescription className="text-xs mt-0.5">
                 {modoAlta
                   ? 'Cargá los datos mínimos. Después volvés al turno con el paciente seleccionado.'
-                  : initialData
+                  : modoCobro
+                    ? 'El cobro queda asociado a este turno. Después volvés al turno.'
+                    : initialData
                     ? 'Modificá los detalles del evento.'
                     : 'Completá los datos del evento.'}
               </DialogDescription>
             </div>
           </div>
         </DialogHeader>
+
+        {/* Cobro del turno: al paciente GUARDADO y con el id del turno. Al registrar o
+            cancelar, vuelve a la vista del turno (no lo cierra ni lo guarda). */}
+        {modoCobro && turnoGuardadoId && pacienteGuardadoId && (
+          <CobroForm
+            pacienteId={pacienteGuardadoId}
+            turnoId={turnoGuardadoId}
+            onRegistrado={() => {
+              setEstadoCobro({ turnoId: turnoGuardadoId, cobrado: true })
+              setModoCobro(false)
+            }}
+            onCancelar={() => setModoCobro(false)}
+            onOcupadoChange={setCobroOcupado}
+          />
+        )}
 
         {modoAlta && (
           <AltaRapidaPaciente
@@ -523,7 +589,7 @@ export function TurnoFormModal({ open, onOpenChange, initialDates, initialData, 
         {/* ── Acciones rápidas de estado (solo turno_medico guardado, al editar) ──
             Fuera del <form> a propósito: son acciones propias, no un submit. El selector
             "Estado" del formulario sigue abajo, sin cambios. */}
-        {!modoAlta && accionesRapidas.length > 0 && (
+        {!modoAlta && !modoCobro && accionesRapidas.length > 0 && (
           <div className="space-y-2 rounded-lg border p-3">
             <p className="text-xs font-medium text-muted-foreground">Acciones rápidas</p>
             <div className="flex flex-wrap gap-2">
@@ -572,11 +638,49 @@ export function TurnoFormModal({ open, onOpenChange, initialDates, initialData, 
           </div>
         )}
 
+        {/* ── Cobro (turno_medico guardado, con paciente registrado y con permisos) ──
+            Debajo de las acciones rápidas y, como ellas, fuera del <form>. */}
+        {!modoAlta && !modoCobro && muestraCobro && (
+          <div className="space-y-2 rounded-lg border p-3">
+            <p className="text-xs font-medium text-muted-foreground">Cobro</p>
+            {cobrado === null ? (
+              <p className="flex items-center gap-2 text-xs text-muted-foreground">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                Consultando si ya se cobró…
+              </p>
+            ) : cobrado ? (
+              <span className="inline-flex items-center gap-1.5 rounded-md border border-success/20 bg-success/10 px-2 py-1 text-sm font-medium text-success-strong">
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                Cobrado
+              </span>
+            ) : (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="gap-1.5"
+                  disabled={ocupado || isDirty}
+                  onClick={() => setModoCobro(true)}
+                >
+                  <Wallet className="h-3.5 w-3.5" />
+                  Cobrar
+                </Button>
+                {isDirty && (
+                  <p className="text-xs text-muted-foreground">
+                    Guardá o descartá los cambios para cobrar.
+                  </p>
+                )}
+              </>
+            )}
+          </div>
+        )}
+
         {/* ⚠ El formulario del turno se DESMONTA del DOM mientras se da de alta, pero sus
             valores NO se pierden: viven en el `useForm` de este componente, que sigue
             montado, y `shouldUnregister` es `false` por defecto en RHF. Por eso el alta
             rápida puede ser un intercambio de vista y no un Dialog anidado. */}
-        {!modoAlta && (
+        {!modoAlta && !modoCobro && (
         <Form {...form}>
           <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
 

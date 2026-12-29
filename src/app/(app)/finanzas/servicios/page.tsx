@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/server'
 import { resolverAcceso } from '@/lib/auth/tenant'
 import PageHeader from '@/components/shared/page-header'
 import { ServiciosLista } from '@/components/finanzas/servicios-lista'
+import { FinanzasNav } from '@/components/finanzas/finanzas-nav'
 import type { Servicio } from '@/types'
 
 export const metadata: Metadata = {
@@ -51,6 +52,7 @@ export default async function ServiciosPage() {
             : 'Lo que se cobra en el consultorio y a qué precio.'
         }
       />
+      <FinanzasNav activa="servicios" />
       <ServiciosLista servicios={servicios} esMedico={esMedico} errorCarga={!!error} />
     </div>
   )

@@ -8,6 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Pencil, CalendarDays, Phone, Mail, MapPin, ShieldCheck, FileText, ClipboardList, Award, Archive, FolderOpen, ChartLine } from 'lucide-react'
 import Link from 'next/link'
 import PageHeader from '@/components/shared/page-header'
+import { BotonCobrar } from '@/components/finanzas/cobro-dialog'
 import { resolverObraSocial, SIN_OBRA_SOCIAL_LABEL } from '@/lib/pacientes/obra-social'
 import { differenceInYears, format } from 'date-fns'
 import { es } from 'date-fns/locale'
@@ -48,7 +49,7 @@ export default async function PacienteDetailPage({ params, searchParams }: Props
   const { data: { user } } = await supabase.auth.getUser()
   const { data: profile } = await supabase
     .from('profiles')
-    .select('role, ver_historia_clinica, ver_turnos, crear_pedidos, crear_certificados, editar_pacientes')
+    .select('role, ver_historia_clinica, ver_turnos, crear_pedidos, crear_certificados, editar_pacientes, registrar_cobros')
     .eq('id', user!.id)
     .single()
   const esMedico = profile?.role === 'medico'
@@ -61,6 +62,9 @@ export default async function PacienteDetailPage({ params, searchParams }: Props
   const puedeCrearPedido = esMedico || !!profile?.crear_pedidos
   const puedeCrearCert   = esMedico || !!profile?.crear_certificados
   const puedeEditar      = esMedico || !!profile?.editar_pacientes
+  // Cobrar: el botón NO se dibuja sin el permiso (quien no cobra no tiene por qué verlo).
+  // `registrar_cobro` pide además `ver_pacientes`, que quien está viendo la ficha ya tiene.
+  const puedeCobrar      = esMedico || !!profile?.registrar_cobros
 
   const archivado = Boolean(paciente.archivado_at)
 
@@ -272,6 +276,15 @@ export default async function PacienteDetailPage({ params, searchParams }: Props
             <CalendarDays className="h-4 w-4" />
             Ver turnos
           </Button>
+        )}
+        {/* Cobrar: abre el diálogo con el paciente ya elegido. Archivado → apagado. */}
+        {puedeCobrar && (
+          <BotonCobrar
+            pacienteId={paciente.id}
+            motivoDeshabilitado={
+              archivado ? 'El paciente está archivado. Reactivalo para registrarle un cobro.' : null
+            }
+          />
         )}
         {archivado || !puedeCrearPedido ? (
           <Button

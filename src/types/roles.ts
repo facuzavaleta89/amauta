@@ -69,7 +69,8 @@ export const PERMISO_LABELS: Record<PermisoKey, string> = {
   ver_certificados: 'Ver certificados',
   crear_certificados: 'Crear certificados',
   acceso_mensajeria: 'Acceso a mensajería',
-  registrar_cobros: 'Registrar cobros',
+  // Sin «Ver pacientes» no puede cobrar: `registrar_cobro` (migración 053) pide los dos.
+  registrar_cobros: 'Registrar cobros (necesita también «Ver pacientes»)',
   ver_finanzas: 'Ver finanzas: totales y reportes',
 }
 
