@@ -131,6 +131,11 @@ export function diaLargo(dia: string): string {
   return formatDia(dia, "d 'de' MMMM 'de' yyyy")
 }
 
+/** "01/12/2026": un día en números, para listas. */
+export function diaCorto(dia: string): string {
+  return formatDia(dia, 'dd/MM/yyyy')
+}
+
 /** "1 de diciembre de 2026 – 31 de diciembre de 2026", o "Todo el historial". */
 export function describirRango(desdeDia: string | null, hastaDia: string): string {
   if (desdeDia === null) return ETIQUETA_TODO_EL_HISTORIAL

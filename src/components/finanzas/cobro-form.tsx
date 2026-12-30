@@ -4,7 +4,6 @@ import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { toast } from 'sonner'
 import { AlertCircle, Loader2 } from 'lucide-react'
-import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { DialogFooter } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -19,20 +18,23 @@ import {
 } from '@/components/ui/select'
 import { ControlSegmentado } from '@/components/shared/control-segmentado'
 import { FINANCIADOR } from '@/lib/finanzas/financiador'
-import { MEDIOS_PAGO } from '@/lib/finanzas/medios-pago'
-import { formatMoneda, importeParaInput } from '@/lib/finanzas/moneda'
+import { formatMoneda, importeParaInput, restarImportesParaMostrar } from '@/lib/finanzas/moneda'
 import { FECHA_MINIMA_PERSONALIZADO } from '@/lib/utils/dias-calendario'
 import {
   COMPROBANTE_MAX,
   CONCEPTO_MAX,
   NOTAS_MAX,
-  cobroSchema,
+  cargoSchema,
   esDiaDeCajaValido,
+  importeCorrespondeSchema,
   importeFinanciadorSchema,
-  importePacienteSchema,
+  importePagaAhoraSchema,
+  pagaAlgoAhora,
+  problemasCargo,
 } from '@/lib/validations/cobro.schema'
-import { datosParaCobro, registrarCobro } from '@/app/(app)/finanzas/actions'
-import type { CobroFormInput, DatosParaCobro } from '@/types'
+import { datosParaCobro, registrarCargo } from '@/app/(app)/finanzas/actions'
+import { SelectorMedioPago } from './selector-medio-pago'
+import type { CargoFormInput, DatosParaCobro, ModoPago } from '@/types'
 
 // ============================================================================
 // cobro-form.tsx — El formulario de cobro, SIN Dialog.
@@ -49,9 +51,15 @@ import type { CobroFormInput, DatosParaCobro } from '@/types'
 // en el celular): es un formulario que se llena con el paciente adelante, muchas
 // veces desde el teléfono.
 //
-// ⚠ La validación que manda es la de la base (`registrar_cobro`). La de acá
-// (`cobroSchema`, la misma que corre la acción de servidor) es para mostrar el
-// motivo junto a cada campo antes de enviar.
+// Registra una ATENCIÓN (un cargo, en el código) y, si el paciente paga algo
+// ahora, su cobro: todo, una parte o nada (migración 055, `registrar_cargo`).
+//
+// ⚠ La validación que manda es la de la base. La de acá (`cargoSchema` y
+// `problemasCargo`, las mismas que corre la acción de servidor) es para mostrar
+// el motivo junto a cada campo antes de enviar.
+//
+// ⚠ "Queda debiendo" es la ÚNICA resta de importes fuera de la base, y es solo
+// para mostrar (`restarImportesParaMostrar`, nota técnica 55).
 // ============================================================================
 
 /** Valor del select para "Otro concepto". No colisiona con un uuid. */
@@ -62,6 +70,12 @@ type Atencion = 'particular' | 'financiador'
 const OPCIONES_ATENCION = [
   { valor: 'particular', etiqueta: FINANCIADOR.opcionSin },
   { valor: 'financiador', etiqueta: FINANCIADOR.opcionCon },
+] as const
+
+const OPCIONES_PAGO = [
+  { valor: 'todo', etiqueta: 'Todo' },
+  { valor: 'parte', etiqueta: 'Una parte' },
+  { valor: 'nada', etiqueta: 'Nada' },
 ] as const
 
 const AYUDA_IMPORTE = 'Ejemplos: 40000, 40.000 o 40.000,50.'
@@ -85,6 +99,11 @@ export interface CobroFormProps {
   onCambiarPaciente?: () => void
   /** Avisa cuándo hay un envío en curso (para que el contenedor no se cierre a mitad). */
   onOcupadoChange?: (ocupado: boolean) => void
+  /**
+   * El aviso de deuda anterior lleva un enlace "Ver cuenta". Se apaga desde la
+   * propia cuenta del paciente, donde llevaría a la misma página.
+   */
+  enlaceCuenta?: boolean
 }
 
 type Carga =
@@ -161,8 +180,9 @@ function FormularioCobro({
   onCancelar,
   onCambiarPaciente,
   onOcupadoChange,
+  enlaceCuenta = true,
 }: CobroFormProps & { datos: DatosParaCobro }) {
-  const { paciente, servicios, hoy } = datos
+  const { paciente, servicios, hoy, deuda } = datos
   const financiador = paciente.financiador_nombre
   const hayServicios = servicios.length > 0
 
@@ -174,6 +194,8 @@ function FormularioCobro({
   // El último valor que puso el autocompletado: mientras el campo lo conserve, se
   // considera "sin tocar" y se puede reemplazar o limpiar.
   const [autocompletado, setAutocompletado] = useState<string | null>(null)
+  const [modo, setModo] = useState<ModoPago>('todo')
+  const [importePagado, setImportePagado] = useState('')
   const [importeFinanciador, setImporteFinanciador] = useState('')
   const [medio, setMedio] = useState('')
   const [fecha, setFecha] = useState(
@@ -183,6 +205,7 @@ function FormularioCobro({
   const [notas, setNotas] = useState('')
 
   const [importeTocado, setImporteTocado] = useState(false)
+  const [pagadoTocado, setPagadoTocado] = useState(false)
   const [intentado, setIntentado] = useState(false)
   const [errorServidor, setErrorServidor] = useState<string | null>(null)
   const [enviando, setEnviando] = useState(false)
@@ -191,29 +214,63 @@ function FormularioCobro({
   const servicioElegido = servicios.find((s) => s.id === seleccion) ?? null
   const usaConceptoLibre = !hayServicios || seleccion === OTRO_CONCEPTO
 
+  // ── Lecturas de los importes ───────────────────────────────────────────────
+  const lecturaImporte = importeCorrespondeSchema.safeParse(importePaciente)
+  /** Lo que le corresponde pagar, si ya se puede leer. */
+  const corresponde = lecturaImporte.success ? lecturaImporte.data : null
+  /** Le corresponde cero: no hay nada que cobrar (no se piden "Paga ahora" ni medio). */
+  const sinCobro = corresponde === 0
+  const pagaAlgo = pagaAlgoAhora(corresponde, modo)
+  const conParte = !sinCobro && modo === 'parte'
+
+  const lecturaPagado = importePagaAhoraSchema.safeParse(importePagado)
+  const pagado = conParte && lecturaPagado.success ? lecturaPagado.data : null
+
+  const lecturaFinanciador = importeFinanciadorSchema.safeParse(importeFinanciador)
+
   // ── Lo que se va a mandar, y su validación en cada render ──────────────────
-  const input: CobroFormInput = {
+  const input: CargoFormInput = {
     paciente_id: pacienteId,
     servicio_id: servicioElegido?.id ?? null,
     concepto: usaConceptoLibre ? concepto : '',
     importe_paciente: importePaciente,
+    modo_pago: modo,
+    importe_pagado: conParte ? importePagado : '',
     con_financiador: conFinanciador,
     // El campo no se ve en Particular: lo tipeado se conserva, pero no se manda.
     importe_financiador: conFinanciador ? importeFinanciador : '',
-    medio_pago: medio,
+    // Sin pago ahora el medio no se muestra: lo elegido se conserva, pero no se manda.
+    medio_pago: pagaAlgo ? medio : '',
     // `null` = hoy (lo resuelve la base). Solo se manda un día si se eligió otro.
     fecha: datos.puede_elegir_fecha && fecha !== hoy ? fecha : null,
     turno_id: turnoId,
     nro_comprobante: comprobante,
     notas,
   }
-  const validacion = cobroSchema.safeParse(input)
-  const errores: Partial<Record<keyof CobroFormInput | 'servicio', string>> = {}
+  const errores: Partial<Record<keyof CargoFormInput | 'servicio', string>> = {}
+  const validacion = cargoSchema.safeParse(input)
   if (!validacion.success) {
     for (const issue of validacion.error.issues) {
-      const campo = issue.path[0] as keyof CobroFormInput
+      const campo = issue.path[0] as keyof CargoFormInput
       errores[campo] ??= issue.message
     }
+  }
+  if (conParte && !lecturaPagado.success && importePagado.trim() !== '') {
+    errores.importe_pagado ??= lecturaPagado.error.issues[0].message
+  }
+  // Las reglas que cruzan campos, aparte: el schema no las corre mientras otro
+  // campo tenga error, y cada una tiene que verse junto a su campo.
+  for (const p of problemasCargo({
+    servicio_id: input.servicio_id,
+    concepto: input.concepto.trim(),
+    importe_paciente: corresponde,
+    modo_pago: modo,
+    importe_pagado: pagado,
+    con_financiador: conFinanciador,
+    importe_financiador: lecturaFinanciador.success ? lecturaFinanciador.data : null,
+    medio_pago: input.medio_pago,
+  })) {
+    errores[p.campo] ??= p.mensaje
   }
   // Con servicios, hay que elegir uno u "Otro concepto": el schema no lo ve,
   // porque sin servicio solo sabe que el concepto es libre.
@@ -222,20 +279,45 @@ function FormularioCobro({
   }
   const hayErrores = Object.keys(errores).length > 0
 
-  const lecturaImporte = importePacienteSchema.safeParse(importePaciente)
-  const mostrarErrorImporte = !lecturaImporte.success && (importeTocado || intentado || importePaciente !== '')
-  const ayudaImporte = lecturaImporte.success
-    ? `Se guarda como ${formatMoneda(lecturaImporte.data)}.`
-    : mostrarErrorImporte
-      ? lecturaImporte.error.issues[0].message
+  // ── Ayudas debajo de los importes ──────────────────────────────────────────
+  const errorImporte = errores.importe_paciente ?? null
+  const mostrarErrorImporte = errorImporte !== null && (importeTocado || intentado || importePaciente !== '')
+  const ayudaImporte = mostrarErrorImporte
+    ? errorImporte
+    : corresponde !== null
+      ? `Se guarda como ${formatMoneda(corresponde)}.`
       : AYUDA_IMPORTE
 
-  const lecturaFinanciador = importeFinanciadorSchema.safeParse(importeFinanciador)
+  const errorPagado = conParte ? (errores.importe_pagado ?? null) : null
+  const mostrarErrorPagado = errorPagado !== null && (pagadoTocado || intentado || importePagado !== '')
+  const ayudaPagado = mostrarErrorPagado
+    ? errorPagado
+    : pagado !== null
+      ? `Se guarda como ${formatMoneda(pagado)}. Lo demás queda como deuda.`
+      : 'Lo demás queda como deuda.'
+
   const ayudaFinanciador = !lecturaFinanciador.success
     ? lecturaFinanciador.error.issues[0].message
     : lecturaFinanciador.data === null
       ? 'Si no lo sabés, dejalo vacío.'
       : `Se guarda como ${formatMoneda(lecturaFinanciador.data)}.`
+
+  // ── Lo que entra a la caja y lo que queda debiendo (solo para mostrar) ─────
+  // `null` = todavía no se puede saber. La resta es la única permitida (ver arriba).
+  const entraCaja: number | null =
+    corresponde === null
+      ? null
+      : !pagaAlgo
+        ? 0
+        : modo === 'todo'
+          ? corresponde
+          : pagado !== null && pagado <= corresponde
+            ? pagado
+            : null
+  const quedaDebiendo: number | null =
+    corresponde === null || entraCaja === null
+      ? null
+      : restarImportesParaMostrar(corresponde, entraCaja)
 
   // ── Autocompletado del importe con el precio del servicio ──────────────────
   const sinTocar = (valor: string) => valor === '' || valor === autocompletado
@@ -256,7 +338,7 @@ function FormularioCobro({
     setSeleccion(valor)
     const servicio = servicios.find((s) => s.id === valor)
     // Solo en Particular, y sin pisar lo que tipeó el usuario. Un precio en cero no
-    // se carga: no es un importe que se pueda cobrar.
+    // se carga: sin obra social no es un importe válido.
     if (!conFinanciador && servicio && servicio.precio > 0 && sinTocar(importePaciente)) {
       autocompletar(importeParaInput(servicio.precio))
     } else if (!servicio) {
@@ -289,12 +371,16 @@ function FormularioCobro({
 
     setOcupado(true)
     try {
-      const { error } = await registrarCobro(input)
+      const { error } = await registrarCargo(input)
       if (error) {
         setErrorServidor(error)
         return
       }
-      toast.success('Cobro registrado')
+      if (quedaDebiendo !== null && quedaDebiendo > 0) {
+        toast.success(`Atención registrada. Quedó debiendo ${formatMoneda(quedaDebiendo)}`)
+      } else {
+        toast.success(pagaAlgo ? 'Cobro registrado' : 'Atención registrada')
+      }
       onRegistrado()
     } catch {
       setErrorServidor('No se pudo registrar. Revisá la conexión e intentá de nuevo.')
@@ -307,9 +393,31 @@ function FormularioCobro({
   const errorDe = (campo: keyof typeof errores) => (intentado ? errores[campo] : undefined)
 
   const bloqueado = enviando || paciente.archivado
+  const debeAntes = deuda !== null && deuda.saldo > 0
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+      {/* ── Deuda anterior ─────────────────────────────────────── */}
+      {debeAntes && (
+        <div className="flex gap-3 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden />
+          <div className="min-w-0 flex-1 text-sm text-warning-strong">
+            <p>
+              Debe <span className="font-semibold tabular-nums">{formatMoneda(deuda.saldo)}</span>{' '}
+              {deuda.pendientes === 1 ? 'de 1 atención anterior' : `de ${deuda.pendientes} atenciones anteriores`}.
+            </p>
+            {enlaceCuenta && (
+              <Link
+                href={`/pacientes/${pacienteId}/cuenta`}
+                className="inline-flex min-h-10 items-center font-medium underline-offset-4 hover:underline"
+              >
+                Ver cuenta
+              </Link>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* ── Paciente ───────────────────────────────────────────── */}
       <div className="space-y-1">
         <p className="text-sm font-medium">Paciente</p>
@@ -388,7 +496,7 @@ function FormularioCobro({
           {!hayServicios && datos.es_medico && (
             <p className={TEXTO_AYUDA}>
               Todavía no hay servicios cargados.{' '}
-              <Link href="/finanzas/servicios" className="font-medium text-primary hover:underline">
+              <Link href="/finanzas?seccion=servicios" className="font-medium text-primary hover:underline">
                 Cargá tus servicios y aranceles
               </Link>{' '}
               para elegirlos de una lista.
@@ -417,9 +525,9 @@ function FormularioCobro({
         </div>
       )}
 
-      {/* ── Importes ──────────────────────────────────────────── */}
+      {/* ── Lo que le corresponde pagar ───────────────────────── */}
       <div className="space-y-2">
-        <Label htmlFor="cobro-importe">Paga el paciente</Label>
+        <Label htmlFor="cobro-importe">Le corresponde pagar</Label>
         <Input
           id="cobro-importe"
           value={importePaciente}
@@ -436,6 +544,46 @@ function FormularioCobro({
           {ayudaImporte}
         </p>
       </div>
+
+      {/* ── Paga ahora: no aplica si le corresponde cero ──────── */}
+      {!sinCobro && (
+        <div className="space-y-2">
+          <p className="text-sm font-medium">Paga ahora</p>
+          <ControlSegmentado
+            etiqueta="Cuánto paga ahora"
+            opciones={OPCIONES_PAGO}
+            valor={modo}
+            onCambiar={setModo}
+            deshabilitado={bloqueado}
+            tamano="tactil"
+            className="w-full [&>button]:flex-1 [&>button]:px-3"
+          />
+          {modo === 'nada' && (
+            <p className={TEXTO_AYUDA}>La atención queda registrada como deuda.</p>
+          )}
+        </div>
+      )}
+
+      {conParte && (
+        <div className="space-y-2">
+          <Label htmlFor="cobro-pagado">Paga ahora</Label>
+          <Input
+            id="cobro-pagado"
+            value={importePagado}
+            onChange={(e) => setImportePagado(e.target.value)}
+            onBlur={() => setPagadoTocado(true)}
+            inputMode="decimal"
+            autoComplete="off"
+            className="h-10 tabular-nums"
+            disabled={bloqueado}
+            aria-invalid={mostrarErrorPagado || undefined}
+            aria-describedby="cobro-pagado-ayuda"
+          />
+          <p id="cobro-pagado-ayuda" className={mostrarErrorPagado ? TEXTO_ERROR : TEXTO_AYUDA}>
+            {ayudaPagado}
+          </p>
+        </div>
+      )}
 
       {conFinanciador && (
         <div className="space-y-2">
@@ -463,43 +611,16 @@ function FormularioCobro({
         </div>
       )}
 
-      {/* ── Medio de pago: sin valor por defecto ──────────────── */}
-      <div className="space-y-2">
-        <p className="text-sm font-medium" id="cobro-medio-label">Medio de pago</p>
-        <div
-          role="group"
-          aria-labelledby="cobro-medio-label"
-          aria-describedby={errorDe('medio_pago') ? 'cobro-medio-error' : undefined}
-          className="flex flex-wrap gap-2"
-        >
-          {MEDIOS_PAGO.map((m) => {
-            const activo = medio === m
-            return (
-              <button
-                key={m}
-                type="button"
-                aria-pressed={activo}
-                disabled={bloqueado}
-                onClick={() => setMedio(m)}
-                className={cn(
-                  'h-10 rounded-lg border px-3 text-sm transition-colors',
-                  'focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50',
-                  'disabled:pointer-events-none disabled:opacity-50',
-                  activo
-                    ? 'border-primary bg-primary text-primary-foreground'
-                    : 'border-border bg-card text-foreground hover:bg-muted',
-                  !activo && errorDe('medio_pago') && 'border-destructive'
-                )}
-              >
-                {m}
-              </button>
-            )
-          })}
-        </div>
-        {errorDe('medio_pago') && (
-          <p id="cobro-medio-error" className={TEXTO_ERROR}>{errorDe('medio_pago')}</p>
-        )}
-      </div>
+      {/* ── Medio de pago: solo si paga algo ahora, sin valor por defecto ── */}
+      {pagaAlgo && (
+        <SelectorMedioPago
+          id="cobro-medio"
+          valor={medio}
+          onCambiar={setMedio}
+          deshabilitado={bloqueado}
+          error={errorDe('medio_pago')}
+        />
+      )}
 
       {/* ── Fecha: solo el médico o con "Ver finanzas" ─────────── */}
       {datos.puede_elegir_fecha && (
@@ -567,12 +688,28 @@ function FormularioCobro({
 
       {/* ── Pie ───────────────────────────────────────────────── */}
       <DialogFooter className="flex-col sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-sm text-muted-foreground">
-          Entra a la caja:{' '}
-          <span className="font-semibold tabular-nums text-foreground">
-            {lecturaImporte.success ? formatMoneda(lecturaImporte.data) : '—'}
-          </span>
-        </p>
+        <div className="space-y-0.5 text-sm text-muted-foreground" aria-live="polite">
+          {sinCobro ? (
+            <p>Sin cobro al paciente</p>
+          ) : (
+            <>
+              <p>
+                Entra a la caja:{' '}
+                <span className="font-semibold tabular-nums text-foreground">
+                  {entraCaja !== null ? formatMoneda(entraCaja) : '—'}
+                </span>
+              </p>
+              {quedaDebiendo !== null && quedaDebiendo > 0 && (
+                <p>
+                  Queda debiendo:{' '}
+                  <span className="font-semibold tabular-nums text-warning-strong">
+                    {formatMoneda(quedaDebiendo)}
+                  </span>
+                </p>
+              )}
+            </>
+          )}
+        </div>
         <div className="flex gap-2">
           <Button
             type="button"
@@ -585,7 +722,7 @@ function FormularioCobro({
           </Button>
           <Button type="submit" className="h-10 flex-1 sm:flex-none" disabled={bloqueado}>
             {enviando && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
-            Registrar cobro
+            {pagaAlgo ? 'Registrar cobro' : 'Registrar'}
           </Button>
         </div>
       </DialogFooter>

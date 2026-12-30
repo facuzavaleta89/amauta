@@ -16,7 +16,10 @@ import { usePermisos } from '@/contexts/permisos-context'
 import type { PacienteBusqueda, TurnoConPaciente, TurnoEstado } from '@/types'
 import { AltaRapidaPaciente } from './alta-rapida-paciente'
 import { CobroForm } from '@/components/finanzas/cobro-form'
-import { turnoTieneCobro } from '@/app/(app)/finanzas/actions'
+import { PagoForm } from '@/components/finanzas/pago-form'
+import { estadoCobroTurno } from '@/app/(app)/finanzas/actions'
+import { formatMoneda } from '@/lib/finanzas/moneda'
+import type { EstadoCobroTurno } from '@/types'
 
 import {
   Dialog,
@@ -151,8 +154,8 @@ export function TurnoFormModal({ open, onOpenChange, initialDates, initialData, 
   // `turnos_update` ya exigen `gestionar_turnos`. Sin el permiso la fila se ve apagada.
   const puedeGestionarTurnos = tienePermiso('gestionar_turnos')
   // Cobrar el turno. ⚠ A diferencia de los de arriba, sin los permisos el bloque NO se
-  // dibuja (quien no cobra no tiene por qué verlo). Son los dos que pide
-  // `registrar_cobro` en la base, que es la que decide. No depende de
+  // dibuja (quien no cobra no tiene por qué verlo). Son los dos que piden
+  // `registrar_cargo` y `registrar_pago` en la base, que es la que decide. No depende de
   // `gestionar_turnos` ni del estado del turno.
   const puedeCobrar = tienePermiso('registrar_cobros') && tienePermiso('ver_pacientes')
 
@@ -163,14 +166,23 @@ export function TurnoFormModal({ open, onOpenChange, initialDates, initialData, 
   // formulario del turno conserva fecha, hora, motivo y notas mientras se da de alta.
   const [modoAlta, setModoAlta] = useState(false)
   const [nombreParaAlta, setNombreParaAlta] = useState('')
-  // Tercera vista del modal: el formulario de cobro. Mismo mecanismo que el alta: el
-  // formulario del turno se desmonta y conserva lo tipeado en su `useForm`.
-  const [modoCobro, setModoCobro] = useState(false)
+  // Tercera vista del modal: registrar la atención del turno ('cargo') o pagar lo que
+  // quedó debiendo ('pago'). Mismo mecanismo que el alta: el formulario del turno se
+  // desmonta y conserva lo tipeado en su `useForm`.
+  const [vistaCobro, setVistaCobro] = useState<'cargo' | 'pago' | null>(null)
+  const modoCobro = vistaCobro !== null
   // Hay un cobro enviándose: el modal no se cierra a mitad.
   const [cobroOcupado, setCobroOcupado] = useState(false)
-  // ¿El turno ya tiene un cobro? Se guarda con el id del turno al que corresponde,
-  // así una respuesta vieja nunca se lee como la de otro turno.
-  const [estadoCobro, setEstadoCobro] = useState<{ turnoId: string; cobrado: boolean } | null>(null)
+  // Estado del cobro del turno (`estado_cobro_turno`). Se guarda con el id del turno al
+  // que corresponde, así una respuesta vieja nunca se lee como la de otro turno.
+  // `estado: null` = no hay nada que mostrar; `ok: false` = no se pudo consultar.
+  const [estadoCobro, setEstadoCobro] = useState<
+    | { turnoId: string; ok: true; estado: EstadoCobroTurno | null }
+    | { turnoId: string; ok: false }
+    | null
+  >(null)
+  // Sube para volver a consultar (después de registrar, o al reintentar).
+  const [consultaCobro, setConsultaCobro] = useState(0)
 
   const form = useForm<TurnoFormData>({
     resolver: zodResolver(turnoSchema),
@@ -241,7 +253,9 @@ export function TurnoFormModal({ open, onOpenChange, initialDates, initialData, 
   const muestraCobro =
     turnoGuardadoId !== null && esTurnoMedicoGuardado && !!pacienteGuardadoId && puedeCobrar
   // `null` = consultando.
-  const cobrado = estadoCobro && estadoCobro.turnoId === turnoGuardadoId ? estadoCobro.cobrado : null
+  const cobro = estadoCobro && estadoCobro.turnoId === turnoGuardadoId ? estadoCobro : null
+  // La base no devuelve nada que mostrar: el bloque no se dibuja.
+  const cobroSinNada = cobro !== null && cobro.ok && cobro.estado === null
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -253,22 +267,32 @@ export function TurnoFormModal({ open, onOpenChange, initialDates, initialData, 
     return () => document.removeEventListener("mousedown", handleClickOutside)
   }, [])
 
-  // Al abrir un turno cobrable, ¿ya tiene un cobro? Ante un error la acción devuelve
-  // `false` (se ofrece "Cobrar"); la base impide igual el doble cobro.
+  // Al abrir un turno cobrable, ¿en qué estado está su cobro? Un error se muestra como
+  // tal (con "Reintentar"): suponer "sin cobrar" ofrecería registrar una atención que
+  // quizá ya existe (la base lo rechazaría igual).
   useEffect(() => {
     if (!open || !muestraCobro || turnoGuardadoId === null) return
     let cancelado = false
-    turnoTieneCobro(turnoGuardadoId)
-      .then((tiene) => {
-        if (!cancelado) setEstadoCobro({ turnoId: turnoGuardadoId, cobrado: tiene })
+    estadoCobroTurno(turnoGuardadoId)
+      .then((r) => {
+        if (!cancelado) setEstadoCobro({ turnoId: turnoGuardadoId, ...r })
       })
       .catch(() => {
-        if (!cancelado) setEstadoCobro({ turnoId: turnoGuardadoId, cobrado: false })
+        if (!cancelado) setEstadoCobro({ turnoId: turnoGuardadoId, ok: false })
       })
     return () => {
       cancelado = true
     }
-  }, [open, muestraCobro, turnoGuardadoId])
+  }, [open, muestraCobro, turnoGuardadoId, consultaCobro])
+
+  /** Vuelve de la vista de cobro y consulta de nuevo el estado. */
+  function volverDeCobro(registrado: boolean) {
+    setVistaCobro(null)
+    if (registrado) {
+      setEstadoCobro(null)
+      setConsultaCobro((n) => n + 1)
+    }
+  }
 
   useEffect(() => {
     // `cancelled` cubre lo que `clearTimeout` NO puede: ese solo cancela el timeout
@@ -366,7 +390,7 @@ export function TurnoFormModal({ open, onOpenChange, initialDates, initialData, 
       setModoAlta(false)
       setNombreParaAlta('')
       // Idem con el cobro; y lo consultado se descarta, para volver a preguntarlo al abrir.
-      setModoCobro(false)
+      setVistaCobro(null)
       setEstadoCobro(null)
     }
   }, [initialDates, initialData, open, form])
@@ -538,15 +562,19 @@ export function TurnoFormModal({ open, onOpenChange, initialDates, initialData, 
               <DialogTitle>
                 {modoAlta
                   ? 'Nuevo paciente'
-                  : modoCobro
+                  : vistaCobro === 'pago'
+                    ? 'Registrar pago'
+                    : vistaCobro === 'cargo'
                     ? 'Registrar cobro'
                     : initialData ? 'Editar Evento' : 'Nuevo Evento'}
               </DialogTitle>
               <DialogDescription className="text-xs mt-0.5">
                 {modoAlta
                   ? 'Cargá los datos mínimos. Después volvés al turno con el paciente seleccionado.'
-                  : modoCobro
-                    ? 'El cobro queda asociado a este turno. Después volvés al turno.'
+                  : vistaCobro === 'pago'
+                    ? 'El pago se aplica a la atención de este turno. Después volvés al turno.'
+                    : vistaCobro === 'cargo'
+                    ? 'La atención queda asociada a este turno. Después volvés al turno.'
                     : initialData
                     ? 'Modificá los detalles del evento.'
                     : 'Completá los datos del evento.'}
@@ -557,15 +585,21 @@ export function TurnoFormModal({ open, onOpenChange, initialDates, initialData, 
 
         {/* Cobro del turno: al paciente GUARDADO y con el id del turno. Al registrar o
             cancelar, vuelve a la vista del turno (no lo cierra ni lo guarda). */}
-        {modoCobro && turnoGuardadoId && pacienteGuardadoId && (
+        {vistaCobro === 'cargo' && turnoGuardadoId && pacienteGuardadoId && (
           <CobroForm
             pacienteId={pacienteGuardadoId}
             turnoId={turnoGuardadoId}
-            onRegistrado={() => {
-              setEstadoCobro({ turnoId: turnoGuardadoId, cobrado: true })
-              setModoCobro(false)
-            }}
-            onCancelar={() => setModoCobro(false)}
+            onRegistrado={() => volverDeCobro(true)}
+            onCancelar={() => volverDeCobro(false)}
+            onOcupadoChange={setCobroOcupado}
+          />
+        )}
+        {vistaCobro === 'pago' && pacienteGuardadoId && cobro?.ok && cobro.estado?.cargo_id && (
+          <PagoForm
+            pacienteId={pacienteGuardadoId}
+            cargoId={cobro.estado.cargo_id}
+            onRegistrado={() => volverDeCobro(true)}
+            onCancelar={() => volverDeCobro(false)}
             onOcupadoChange={setCobroOcupado}
           />
         )}
@@ -640,39 +674,66 @@ export function TurnoFormModal({ open, onOpenChange, initialDates, initialData, 
 
         {/* ── Cobro (turno_medico guardado, con paciente registrado y con permisos) ──
             Debajo de las acciones rápidas y, como ellas, fuera del <form>. */}
-        {!modoAlta && !modoCobro && muestraCobro && (
+        {!modoAlta && !modoCobro && muestraCobro && !cobroSinNada && (
           <div className="space-y-2 rounded-lg border p-3">
             <p className="text-xs font-medium text-muted-foreground">Cobro</p>
-            {cobrado === null ? (
+            {cobro === null ? (
               <p className="flex items-center gap-2 text-xs text-muted-foreground">
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                Consultando si ya se cobró…
+                Consultando el cobro…
               </p>
-            ) : cobrado ? (
+            ) : !cobro.ok ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-xs text-muted-foreground">No se pudo consultar el cobro.</p>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-10 md:h-8"
+                  onClick={() => {
+                    setEstadoCobro(null)
+                    setConsultaCobro((n) => n + 1)
+                  }}
+                >
+                  Reintentar
+                </Button>
+              </div>
+            ) : cobro.estado?.estado === 'pagado' ? (
               <span className="inline-flex items-center gap-1.5 rounded-md border border-success/20 bg-success/10 px-2 py-1 text-sm font-medium text-success-strong">
                 <CheckCircle2 className="h-3.5 w-3.5" />
                 Cobrado
               </span>
-            ) : (
+            ) : cobro.estado?.estado === 'cubierto' ? (
+              <span className="inline-flex items-center gap-1.5 rounded-md border bg-muted px-2 py-1 text-sm text-muted-foreground">
+                Registrado, sin cobro al paciente
+              </span>
+            ) : cobro.estado ? (
               <>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="gap-1.5"
-                  disabled={ocupado || isDirty}
-                  onClick={() => setModoCobro(true)}
-                >
-                  <Wallet className="h-3.5 w-3.5" />
-                  Cobrar
-                </Button>
+                <div className="flex flex-wrap items-center gap-2">
+                  {cobro.estado.estado === 'pendiente' && cobro.estado.saldo !== null && (
+                    <span className="inline-flex items-center rounded-md border border-warning/30 bg-warning/10 px-2 py-1 text-sm font-medium tabular-nums text-warning-strong">
+                      Debe {formatMoneda(cobro.estado.saldo)}
+                    </span>
+                  )}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="gap-1.5"
+                    disabled={ocupado || isDirty}
+                    onClick={() => setVistaCobro(cobro.estado?.estado === 'pendiente' ? 'pago' : 'cargo')}
+                  >
+                    <Wallet className="h-3.5 w-3.5" />
+                    Cobrar
+                  </Button>
+                </div>
                 {isDirty && (
                   <p className="text-xs text-muted-foreground">
                     Guardá o descartá los cambios para cobrar.
                   </p>
                 )}
               </>
-            )}
+            ) : null}
           </div>
         )}
 

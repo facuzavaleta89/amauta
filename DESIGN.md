@@ -594,13 +594,25 @@ Estadísticas**: salen de un único archivo compartido. Un cambio ahí afecta a 
 
 ## Finanzas
 
-Sección nueva, en construcción (`CLAUDE.md` → regla de negocio 18). Hoy tiene dos
-pantallas: la caja del día, que es adonde lleva el menú, y los servicios.
+Sección nueva, en construcción (`CLAUDE.md` → regla de negocio 18). Es **una sola página**
+con tres pestañas —la caja del día, que es la que abre el menú, las deudas y los
+servicios—, más la cuenta del paciente, que cuelga de su ficha.
 
 - **En el menú:** "Finanzas", después de Estadísticas.
-- **Navegación de la sección:** debajo del encabezado, dos enlaces, "Caja" y "Servicios",
-  con el mismo aspecto que el control segmentado. Son enlaces y no botones: cada uno es
-  una página.
+- **Pestañas:** debajo del encabezado, tres enlaces, "Caja", "Deudas" y "Servicios", con
+  el mismo aspecto que el control segmentado. Son enlaces y no botones: cada uno lleva a
+  su pestaña, que queda en la dirección, así que se puede recargar, volver atrás y
+  enlazar. "Deudas" solo se muestra a quien puede entrar.
+- **Un solo marco para las tres pestañas**, dibujado por la página y no por cada pestaña:
+  - el título es siempre **"Finanzas"**, igual que el menú y las migas de pan;
+  - cambia la descripción, y el botón de la derecha existe solo en la caja;
+  - todo a **ancho completo**, como las páginas de índice;
+  - al cambiar de pestaña, el encabezado y las pestañas **no se mueven**.
+- ⚠ **Lo que enseñó esta sección (2026-12-29):** Servicios y Deudas nacieron como páginas
+  aparte, con título propio y ancho acotado, y la caja a todo el ancho. Cada una sola se
+  veía bien; con la navegación compartida, el encabezado cambiaba de tamaño al pasar de una
+  a otra. **Las pantallas que comparten una navegación comparten el marco**: mismo
+  título, mismo ancho, y la navegación en el mismo lugar.
 - **Los importes** se escriben con el signo de pesos, un espacio que no se corta, punto de
   miles y coma decimal. Los centavos se muestran solo si los hay ("$ 40.000", pero
   "$ 40.000,50"), porque los aranceles suelen ser redondos. En una columna van alineados
@@ -608,8 +620,10 @@ pantallas: la caja del día, que es adonde lleva el menú, y los servicios.
 
 ### Servicios y aranceles
 
-Página de ancho acotado: es una lista corta de dos datos, y a todo el ancho el precio
-quedaría muy lejos del nombre.
+Pestaña de Finanzas, a todo el ancho como las otras dos. Hasta el 2026-12-29 fue de
+ancho acotado, porque es una lista corta de dos datos y a todo el ancho el precio queda
+lejos del nombre: pesó más que el marco no salte. Si en un monitor grande se ve vacía, se
+ajusta el contenido, no el marco.
 
 - **Lista, no tabla:** una fila por servicio, con el nombre a la izquierda (se corta con
   puntos suspensivos si no entra) y el precio a la derecha.
@@ -633,12 +647,11 @@ quedaría muy lejos del nombre.
 
 ### La caja del día
 
-Lo que entró en un día. A todo el ancho de la página, porque la lista tiene varias columnas.
+Lo que entró en un día, y lo que ese día quedó sin cobrar. Es la pestaña que abre el menú.
 
-- **Encabezado:** el título "Caja" y, como descripción, el día escrito en largo; si es hoy,
-  empieza con "Hoy,". A la derecha, el botón principal "Registrar cobro", solo para quien
-  puede registrar.
-- **Navegación de días**, en la misma fila que Caja / Servicios y alineada a la derecha:
+- **Encabezado:** como descripción, el día escrito en largo; si es hoy, empieza con "Hoy,".
+  A la derecha, el botón principal "Registrar cobro", solo para quien puede registrar.
+- **Navegación de días**, en la misma fila que las pestañas y alineada a la derecha:
   día anterior, un selector de fecha, día siguiente y "Hoy". El día siguiente y "Hoy" se
   apagan estando en hoy. El selector no navega mientras se escribe: lo hace con Enter, con
   el botón "Ir" o al salir del campo. **Solo la ve quien puede mirar otros días.**
@@ -655,13 +668,23 @@ Lo que entró en un día. A todo el ancho de la página, porque la lista tiene v
   - El importe va alineado a la derecha, con cifras del mismo ancho.
   - Si el cobro se cargó otro día que el de la caja, la hora es un guion y la fecha real
     aparece al pasar el mouse.
+  - **El pago de una deuda de otro día** lleva además, debajo del concepto, "Atención del"
+    y la fecha de esa atención: entra a la caja del día en que se pagó.
 - **Anulado:** la fila queda tachada y apagada, y no suma. La insignia "Anulado" y el
   motivo **no se apagan**, para que se lean.
 - **Anular** es un botón de texto en el color destructivo, en la fila. Abre la confirmación
   con el molde destructivo de la app, más un campo **Motivo** obligatorio. El error del
-  servidor queda dentro del diálogo.
-- **Día sin cobros:** el estado vacío de la app, con una frase y el botón de registrar si
-  corresponde.
+  servidor queda dentro del diálogo. Es un diálogo compartido con la cuenta del paciente.
+  - **El diálogo dice qué va a pasar**, porque no siempre es lo mismo: si el cobro nació
+    con la atención y es su único pago, se anula también la atención ("¿Anular este cobro
+    y su atención?"); si era el pago de una deuda, se anula solo el pago y la atención
+    **vuelve a figurar como deuda** ("¿Anular este pago?").
+- **Sin cobrar:** debajo de los movimientos, una sección con las atenciones de ese día que
+  no se pagaron del todo, y su total en el tono de advertencia. Cada fila: el paciente
+  (enlace a **su cuenta**, no a la ficha), el concepto, "Debe" con lo que falta —y "de" con
+  el total, si pagó una parte— y el botón "Cobrar", que abre el pago.
+- **Día sin atenciones ni cobros:** el estado vacío de la app, con una frase y el botón de
+  registrar si corresponde. Un día sin pagos pero con algo sin cobrar **no** está vacío.
 - **Si la caja no se puede cargar:** un aviso en el tono de advertencia, con el motivo. La
   página no se rompe.
 
@@ -674,8 +697,12 @@ paciente, y el encabezado pasa a decir "Registrar cobro".
 
 - **Todos los controles miden 40 px de alto**, en cualquier tamaño de pantalla: se llena
   con el paciente adelante y muchas veces desde el teléfono.
-- **Orden de los campos:** paciente, servicio, cómo se atendió, lo que paga el paciente, lo
-  que cubre la obra social, medio de pago, fecha, número de comprobante y nota.
+- **Orden de los campos:** paciente, servicio, cómo se atendió, lo que le corresponde
+  pagar, lo que paga ahora, lo que cubre la obra social, medio de pago, fecha, número de
+  comprobante y nota.
+- **Aviso de deuda anterior**, arriba de todo y en el tono de advertencia, si el paciente
+  ya debe: "Debe" y el importe, "de N atenciones anteriores", con el enlace "Ver cuenta".
+  Abierto desde la propia cuenta, va sin el enlace.
 - **Paciente:** su nombre, fijo. Desde la caja hay un paso previo de búsqueda, y junto al
   nombre un enlace "Cambiar".
 - **Servicio:** un desplegable con los servicios activos y su precio, y al final "Otro
@@ -684,15 +711,27 @@ paciente, y el encabezado pasa a decir "Registrar cobro".
 - **Cómo se atendió:** control segmentado "Particular" / "Con obra social", a todo el
   ancho. **Solo aparece si la ficha del paciente tiene obra social**, y viene marcado "Con
   obra social", con el nombre debajo.
-- **Paga el paciente:** con la misma ayuda que el precio de un servicio ("Se guarda como
-  $ 40.000.", o el motivo si no es un importe).
+- **Le corresponde pagar:** lo que el paciente tiene que pagar por la atención, lo pague
+  hoy o no. Con la misma ayuda que el precio de un servicio ("Se guarda como $ 40.000.", o
+  el motivo si no es un importe).
   - En "Particular", elegir un servicio carga su precio, **sin pisar lo que se escribió**.
   - En "Con obra social" **no se carga nada**, y un precio cargado solo se borra al cambiar.
+  - **Cero se acepta solo con obra social** (la cubre entera). Entonces desaparecen "Paga
+    ahora" y el medio de pago, el pie dice "Sin cobro al paciente" y el botón, "Registrar".
+- **Paga ahora:** control segmentado "Todo" / "Una parte" / "Nada", a todo el ancho; viene
+  en "Todo". Con "Una parte" aparece un campo para el importe, que no puede ser cero ni
+  más que lo que le corresponde. Con "Nada" desaparece el medio de pago.
 - **Medio de pago:** una fila de opciones que baja a dos renglones si no entra. **Ninguna
-  viene marcada.** La elegida va en el color primario.
+  viene marcada.** La elegida va en el color primario. Solo se pide si paga algo ahora.
 - **Fecha:** solo para quien puede elegirla. Por defecto hoy, nunca futura.
-- **Pie:** a la izquierda, "Entra a la caja:" con el importe; a la derecha, "Cancelar" y
-  "Registrar cobro". En el celular, el texto va arriba y los botones abajo, a lo ancho.
+- **Pie:** a la izquierda, "Entra a la caja:" con el importe y, si no paga todo, "Queda
+  debiendo:" con la diferencia en el tono de advertencia; a la derecha, "Cancelar" y
+  "Registrar cobro" (o "Registrar", si no paga nada ahora). En el celular, el texto va
+  arriba y los botones abajo, a lo ancho.
+- **Aviso al guardar:** "Cobro registrado" si pagó todo; "Atención registrada. Quedó
+  debiendo" y el importe, si no.
+- **Lo que se escribió y deja de aplicar se conserva pero no se manda:** pasar a "Nada" no
+  borra el medio elegido, y volver a "Todo" no borra el importe de la parte.
 - **Errores:** los de cada campo aparecen junto al campo después del primer intento de
   envío; el del importe, desde que se escribe. El botón de registrar **no se apaga** por
   errores: se aprieta y muestra qué falta. Un error del servidor queda dentro del
@@ -701,13 +740,69 @@ paciente, y el encabezado pasa a decir "Registrar cobro".
 - **Paciente archivado:** un aviso en el tono de advertencia y el formulario apagado.
 
 En el modal del turno, debajo de las acciones rápidas, hay un bloque **"Cobro"** con el
-mismo marco: el botón "Cobrar", en el tamaño chico de los botones de arriba, o la marca
-**"Cobrado"** en el tono de éxito. Con cambios sin guardar el botón se apaga, con su
-leyenda. **Sin permiso para cobrar, el bloque no se dibuja** (no va apagado): es la
-diferencia con el resto del modal, donde lo que falta se muestra apagado.
+mismo marco, que muestra cómo está cobrado el turno:
 
-En la ficha del paciente, "Cobrar" va con los accesos rápidos, después de "Ver turnos".
-Tampoco se dibuja sin el permiso; con el paciente archivado va apagado.
+- **sin registrar:** el botón "Cobrar", en el tamaño chico de los botones de arriba, que
+  abre el formulario de cobro;
+- **debe:** "Debe" y el importe en el tono de advertencia, y "Cobrar", que abre el
+  formulario de **pago** (la vista pasa a titularse "Registrar pago");
+- **cobrado:** la marca "Cobrado" en el tono de éxito;
+- **cubierto por la obra social:** "Registrado, sin cobro al paciente", en texto neutro;
+- **no se pudo consultar:** una línea que lo dice y "Reintentar". ⚠ No se supone "sin
+  cobrar": ofrecería registrar dos veces la misma atención.
+
+Con cambios sin guardar el botón se apaga, con su leyenda. **Sin permiso para cobrar, el
+bloque no se dibuja** (no va apagado): es la diferencia con el resto del modal, donde lo
+que falta se muestra apagado.
+
+En la ficha del paciente, "Cobrar" va con los accesos rápidos, después de "Ver turnos", y
+a su lado "Cuenta". "Cobrar" no se dibuja sin el permiso, y con el paciente archivado va
+apagado; "Cuenta" se muestra también con el paciente archivado, porque puede tener deudas.
+
+### Registrar un pago
+
+El pago de una atención que ya está registrada y debe. Un formulario corto, en dos piezas
+como el de cobro: solo (lo usa el modal del turno) y dentro de un diálogo (la cuenta del
+paciente y "Sin cobrar" de la caja).
+
+- **Arriba, fijo:** el concepto y la fecha de la atención, y "Debe" con lo que falta. Se
+  lee de la base al abrir, no de la pantalla de atrás: otro usuario pudo haber cobrado.
+- **Paga ahora:** viene con todo lo que debe. No puede ser más.
+- **Medio de pago** y, para quien puede elegirla, **fecha**: nunca futura ni anterior a la
+  de la atención.
+- **Pie:** "Entra a la caja:" con el importe, y "Cancelar" y "Registrar pago". No muestra
+  lo que seguiría debiendo: sería una segunda cuenta hecha en la pantalla.
+
+### La cuenta del paciente
+
+Subpágina de la ficha, de tipo detalle: ancho acotado, con el enlace de volver a la ficha.
+Título "Cuenta" y, como descripción, el nombre del paciente. A la derecha, "Cobrar".
+
+- **Saldo, arriba:** una franja en el tono de advertencia con "Debe" y el importe, y
+  debajo cuántas atenciones están sin pagar del todo; o una franja en el tono de éxito
+  que dice "Al día".
+- **Atenciones**, de la más nueva a la más vieja. Cada una:
+  - a la izquierda, la fecha y el concepto; a la derecha, "Le corresponde" con el importe
+    y la **insignia de estado**: "Debe" con lo que falta (advertencia), "Pagada" (éxito),
+    "Sin cobro al paciente" (neutra) o "Anulada" (contorno);
+  - debajo, en texto secundario: la obra social y cuánto cubre, el comprobante y la nota;
+  - **sus pagos**, en un recuadro apagado: fecha, medio e importe, cada uno con su
+    "Anular" si corresponde;
+  - al pie, "Cobrar" si debe y "Anular atención" si no tiene pagos vigentes.
+- **Anulado:** la atención o el pago quedan tachados y apagados, con el motivo debajo. Las
+  insignias no se apagan.
+- **Quien solo registra cobros** ve lo que se debe y lo de hoy, y una línea lo aclara.
+- **Paciente archivado:** no se ofrece "Cobrar" arriba, sí en cada atención que debe, y
+  una línea lo explica.
+
+### Deudas
+
+Pestaña de Finanzas, solo para el médico o quien tiene el permiso de ver finanzas.
+
+- **Dos tarjetas:** "Total pendiente", en el tono de advertencia, y "Pacientes que deben".
+- **Lista**, de la deuda más grande a la más chica: el nombre (enlace a su cuenta), debajo
+  cuántas atenciones y de cuándo es la más vieja, y a la derecha el saldo.
+- **Nadie debe:** el estado vacío de la app, con el ícono en el tono de éxito.
 
 ---
 
@@ -735,7 +830,7 @@ concreto: que el título no salte de posición al navegar de una sección a otra
 
 | Tipo de página | Contenedor raíz | Ancho |
 |---|---|---|
-| Índice / listado (dashboard, pacientes, turnero, pedidos, certificados, difusión, notas, mensajes, notificaciones) | `space-y-6` | todo el disponible |
+| Índice / listado (dashboard, pacientes, turnero, pedidos, certificados, difusión, notas, mensajes, notificaciones, estadísticas, finanzas) | `space-y-6` | todo el disponible |
 | Detalle, formulario y perfil | `max-w-4xl space-y-6` | acotado, **alineado a la izquierda** |
 | Pantalla completa (turnero, historia clínica) | `h-full flex flex-col` | todo el disponible |
 

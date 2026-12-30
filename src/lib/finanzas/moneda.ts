@@ -12,10 +12,15 @@
 // `MONEDA`, no los que la usan.
 //
 // ── SIN ARITMÉTICA DE IMPORTES EN JAVASCRIPT ────────────────────────────────
-// ⚠ Este módulo convierte texto ↔ número y formatea. NO suma, resta ni
-// multiplica importes, y nadie debería hacerlo con `number` en JS: 0.1 + 0.2 no
-// da 0.3. Cuando haya cobros, los totales se calculan EN LA BASE (numeric, que
-// es decimal exacto), igual que las estadísticas (nota técnica 46).
+// ⚠ Este módulo convierte texto ↔ número y formatea. Nadie debería sumar,
+// restar ni multiplicar importes con `number` en JS: 0.1 + 0.2 no da 0.3. Los
+// totales y los saldos se calculan EN LA BASE (numeric, que es decimal exacto),
+// igual que las estadísticas (nota técnica 46).
+//
+// ÚNICA EXCEPCIÓN: `restarImportesParaMostrar`, para el "Queda debiendo" del
+// formulario de cobro, que se muestra antes de guardar. Resta en centavos
+// enteros (exacto para importes de dos decimales) y es SOLO para mostrar: lo
+// que se guarda lo calcula la base. No agregar otra.
 //
 // ── POR QUÉ ALCANZA UN `number` PARA GUARDAR UN IMPORTE ─────────────────────
 // Un importe con 2 decimales como máximo y hasta 12 dígitos (lo que entra en
@@ -170,4 +175,16 @@ export function tieneDecimalesValidos(valor: number): boolean {
  */
 export function importeParaInput(importe: number): string {
   return String(importe).replace('.', MONEDA.separadorDecimal)
+}
+
+/**
+ * `minuendo - sustraendo`, para MOSTRAR antes de guardar ("Queda debiendo: $ Y").
+ *
+ * ⚠ Es la ÚNICA cuenta con importes permitida fuera de la base (ver el
+ * encabezado). Resta en centavos ENTEROS: con importes de dos decimales como
+ * máximo, `Math.round(x * 100)` da el entero exacto y la resta entre enteros no
+ * pierde nada. Lo que se guarda (el saldo real) lo calcula la base.
+ */
+export function restarImportesParaMostrar(minuendo: number, sustraendo: number): number {
+  return (Math.round(minuendo * 100) - Math.round(sustraendo * 100)) / 100
 }

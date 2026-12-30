@@ -5,7 +5,7 @@ import { PacienteAcciones } from '@/components/pacientes/paciente-acciones'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Pencil, CalendarDays, Phone, Mail, MapPin, ShieldCheck, FileText, ClipboardList, Award, Archive, FolderOpen, ChartLine } from 'lucide-react'
+import { Pencil, CalendarDays, Phone, Mail, MapPin, ShieldCheck, FileText, ClipboardList, Award, Archive, FolderOpen, ChartLine, Receipt } from 'lucide-react'
 import Link from 'next/link'
 import PageHeader from '@/components/shared/page-header'
 import { BotonCobrar } from '@/components/finanzas/cobro-dialog'
@@ -49,7 +49,7 @@ export default async function PacienteDetailPage({ params, searchParams }: Props
   const { data: { user } } = await supabase.auth.getUser()
   const { data: profile } = await supabase
     .from('profiles')
-    .select('role, ver_historia_clinica, ver_turnos, crear_pedidos, crear_certificados, editar_pacientes, registrar_cobros')
+    .select('role, ver_historia_clinica, ver_turnos, crear_pedidos, crear_certificados, editar_pacientes, registrar_cobros, ver_finanzas')
     .eq('id', user!.id)
     .single()
   const esMedico = profile?.role === 'medico'
@@ -63,8 +63,11 @@ export default async function PacienteDetailPage({ params, searchParams }: Props
   const puedeCrearCert   = esMedico || !!profile?.crear_certificados
   const puedeEditar      = esMedico || !!profile?.editar_pacientes
   // Cobrar: el botón NO se dibuja sin el permiso (quien no cobra no tiene por qué verlo).
-  // `registrar_cobro` pide además `ver_pacientes`, que quien está viendo la ficha ya tiene.
+  // `registrar_cargo` pide además `ver_pacientes`, que quien está viendo la ficha ya tiene.
   const puedeCobrar      = esMedico || !!profile?.registrar_cobros
+  // La cuenta: con cualquiera de los dos permisos de Finanzas (más `ver_pacientes`,
+  // que ya tiene quien ve la ficha). Mismo criterio que la página de la cuenta.
+  const puedeVerCuenta   = esMedico || !!profile?.registrar_cobros || !!profile?.ver_finanzas
 
   const archivado = Boolean(paciente.archivado_at)
 
@@ -285,6 +288,15 @@ export default async function PacienteDetailPage({ params, searchParams }: Props
               archivado ? 'El paciente está archivado. Reactivalo para registrarle un cobro.' : null
             }
           />
+        )}
+        {/* Cuenta: lo que debe y sus pagos. Archivado también: puede tener deudas que cobrar. */}
+        {puedeVerCuenta && (
+          <Button variant="outline" className="gap-2" asChild>
+            <Link href={`/pacientes/${id}/cuenta`}>
+              <Receipt className="h-4 w-4" />
+              Cuenta
+            </Link>
+          </Button>
         )}
         {archivado || !puedeCrearPedido ? (
           <Button
