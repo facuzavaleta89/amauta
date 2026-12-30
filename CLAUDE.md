@@ -47,8 +47,9 @@ ver `PENDIENTES.md`).
 > ✅ cerrados los dos huecos de `profiles` (migración 050); ✅ el turnero en el celular;
 > ✅ la base obliga la conservación de lo cerrado (migración 051); ✅ fuera los privilegios
 > que nadie usaba (migración 054); 🔶 Finanzas en curso
-> (migraciones 052 y 053: permisos, servicios, cobros y caja del día; sigue la cuenta del
-> paciente)—, 3) generalización a otras profesiones de la salud. El detalle está en
+> (migraciones 052, 053 y 055: permisos, servicios, cobros, caja del día, deudas y cuenta
+> del paciente; **el consultorio real ya la usa desde el 2026-12-29**; sigue el pago de
+> varias atenciones juntas)—, 3) generalización a otras profesiones de la salud. El detalle está en
 > `PENDIENTES.md` → *Hoja de ruta*.
 
 ---
@@ -87,7 +88,9 @@ Node LTS 20+. Tailwind v4 se configura en `src/app/globals.css` con `@theme`
       /dashboard /pacientes /turnero /pedidos /certificados /difusion
       /recetas /perfil /notas /mensajes /notificaciones /sin-acceso
       /estadisticas  → solo médico, solo lectura (regla 16)
-      /finanzas      → la caja del día (regla 18) · /finanzas/servicios (servicios y aranceles)
+      /finanzas      → UNA sola ruta con tres pestañas por `?seccion=`: Caja (por defecto),
+                       Deudas y Servicios (regla 18, nota 58). No tiene subcarpetas.
+      /pacientes/[id]/cuenta → la cuenta del paciente: lo que debe y sus pagos (regla 18)
       /pacientes/[id]/metricas → evolución de los parámetros del paciente (regla 17)
     /api             → Route Handlers (CRUD, PDF, cron, difusión)
     /onboarding      → flujo de vinculación de asistentes
@@ -160,7 +163,7 @@ resuelve el tenant del usuario actual.
 | `solicitudes_asistente` | Workflow de vinculación (onboarding). Unicidad **parcial** (`WHERE estado='pendiente'`, mig. 034): el historial ya no bloquea una solicitud nueva | — |
 | `notas` | Notas personales por usuario | `user_id` |
 | `servicios` | Lo que cobra cada profesional, con su precio (mig. **052**). Primera tabla de Finanzas. Nombre único por consultorio sin distinguir mayúsculas ni espacios. Se **desactiva** en vez de borrarse cuando ya se usó (regla 18) | `medico_id` |
-| `cargos` / `cobros` | El dinero (mig. **053**). `cargos`: lo que se **debe** por una atención, repartido entre el paciente y un tercero que paga ("financiador": obra social, prepaga, mutual). `cobros`: lo que **entró**, con fecha y medio de pago; cada cobro pertenece a un cargo. ⚠ **Nadie escribe directo**: `authenticated` solo tiene lectura, y se escriben únicamente con las funciones `registrar_cobro` y `anular_cobro`. No se editan ni se borran: se **anulan**. Lectura: con `ver_finanzas`, todo; con solo `registrar_cobros`, **únicamente lo de hoy** (regla 18, nota 56) | `medico_id` |
+| `cargos` / `cobros` / `cobro_aplicaciones` | El dinero (mig. **053** y **055**). `cargos`: lo que se **debe** por una atención, repartido entre el paciente y un tercero que paga ("financiador": obra social, prepaga, mutual). `cobros`: lo que **entró**, con fecha y medio de pago. `cobro_aplicaciones`: qué parte de un cobro paga qué cargo; es lo que permite pagar en partes y otro día. ⚠ **Lo que se debe no se guarda: se calcula** (el importe del cargo menos sus aplicaciones de cobros vigentes). ⚠ **Nadie escribe directo**: `authenticated` solo tiene lectura, y se escriben únicamente con las funciones `registrar_cargo`, `registrar_pago`, `anular_cobro` y `anular_cargo`. No se editan ni se borran: se **anulan**. Lectura directa: **solo con `ver_finanzas`**; quien solo registra cobros lee a través de funciones (regla 18, notas 56 y 58) | `medico_id` |
 | `mensajes_internos` / `mensajes_lecturas` | Mensajería interna (individual/grupal). `ultima_actividad_at` (mig. **047**) es la columna por la que ORDENA y PAGINA la bandeja; la mantiene el trigger `mensajes_actividad_trigger` (ver nota 30). Sus 4 políticas exigen `acceso_mensajeria` + tenant desde la mig. **046** (ver nota 29). En la publicación `supabase_realtime` (mig. 023) y con `REPLICA IDENTITY FULL` (mig. 032), pero ⚠ la entrega en vivo **NO funciona y quedó DIFERIDA** — causa acotada a infraestructura de Supabase (ver `PENDIENTES.md` → Bloque A y `schema.sql` → REALTIME). ⚠ `mensajes_lecturas` **quedó FUERA de la 046 a propósito** (nota 29) y **no tiene política de UPDATE**: los upserts van con `ignoreDuplicates` | `medico_id` / `user_id` |
 | `notificaciones` | Avisos del sistema para el médico (turno agendado, recordatorio enviado). Estructura verificada y reconstruida en `schema.sql`; ⚠ **sigue sin migración fuente** | `medico_id` |
 
@@ -200,7 +203,7 @@ cliente de **sesión** — ver regla de negocio 16 y nota técnica 46.
 > permisos recorren los grupos, así que toman los nuevos solos.
 
 > ⚠ **`registrar_cobros` no alcanza solo: necesita también `ver_pacientes`** (migración 053).
-> No se le cobra a alguien que no se puede ver. Lo exige la función `registrar_cobro` en la
+> No se le cobra a alguien que no se puede ver. Lo exigen las funciones de Finanzas en la
 > base, y la etiqueta del permiso en `/perfil` lo avisa. Es el primer permiso que depende
 > de otro.
 
@@ -664,8 +667,9 @@ cliente de **sesión** — ver regla de negocio 16 y nota técnica 46.
       dos consultas con valores cargados. Sirve en la medida en que se carguen.
     - Cómo se ve: `DESIGN.md` → *Métricas del paciente*.
 18. **Finanzas: qué es, qué no es y cómo se construye** (diciembre de 2026). Sección nueva,
-    en ramas. **Hoy existen** los permisos y los servicios (migración 052), y **cobrar y la
-    caja del día** (migración 053).
+    en ramas. **Hoy existen** los permisos y los servicios (migración 052), **cobrar y la
+    caja del día** (migración 053), y **las deudas y la cuenta del paciente** (migración
+    055).
     - **Qué es:** la gestión del dinero del consultorio —qué se cobra, quién debe, cuánto
       entró y cuánto se gastó—. **Qué no es:** contabilidad formal, registro fiscal ni
       factura electrónica. Por eso se llama "Finanzas" y no "Contabilidad".
@@ -675,13 +679,20 @@ cliente de **sesión** — ver regla de negocio 16 y nota técnica 46.
       genera una deuda, que puede repartirse entre el paciente y un tercero (obra social,
       prepaga, ART, empresa); los pagos llegan después, a veces meses después y a veces
       en partes. Si solo se anotaran cobros, lo pendiente no existiría en ningún lado.
+    - **Vocabulario:** para el usuario, una **atención** es lo que se le hizo al paciente
+      y lo que le corresponde pagar; un **cobro** o **pago** es plata que entró. En el
+      código y en la base la atención se llama **cargo**.
     - **Dos permisos para asistentes:** `registrar_cobros` y `ver_finanzas` (totales y
       reportes). El médico tiene siempre los dos.
-      - Quien **solo registra** ve **únicamente lo de hoy**: no puede mirar otros días ni
-        cargar un cobro con otra fecha. **Lo obliga la base**, no la pantalla.
-      - Con `ver_finanzas` se ven todos los días.
+      - Quien **solo registra** ve **lo de hoy y lo que se debe, de cualquier fecha**
+        (tiene que poder cobrarlo). No puede mirar la caja de otros días, ni el historial
+        ya pagado, ni cargar un cobro con otra fecha. **Lo obliga la base**, no la pantalla.
+      - Con `ver_finanzas` se ven todos los días, el historial completo de cada cuenta y
+        la pestaña Deudas.
       - ⚠ Registrar cobros **necesita además `ver_pacientes`**.
-    - **Servicios y aranceles** (`/finanzas/servicios`): lo que cobra cada profesional, con
+    - **Una sola ruta, `/finanzas`, con tres pestañas:** Caja, Deudas y Servicios. La
+      pestaña va en la dirección (`?seccion=`); sin ella, la caja.
+    - **Servicios y aranceles** (pestaña Servicios): lo que cobra cada profesional, con
       su precio. Los define cada uno; no hay lista fija ni supuestos de especialidad.
       - **Solo el médico** los crea, edita, desactiva y elimina. El asistente con
         cualquiera de los dos permisos ve la lista, sin acciones.
@@ -692,47 +703,71 @@ cliente de **sesión** — ver regla de negocio 16 y nota técnica 46.
       - No puede haber dos con el mismo nombre en un consultorio, sin distinguir mayúsculas
         ni espacios. El precio puede ser cero.
     - **Cobrar** (desde un turno, desde la ficha del paciente o desde la caja):
-      - se registra en un solo paso **la atención y su pago**. En esta etapa el paciente
-        paga su parte **completa** y con **un solo medio de pago**;
+      - se registra **la atención** —lo que le corresponde pagar al paciente— y, en el
+        mismo paso, **lo que paga ahora: todo, una parte o nada**. Lo que no paga queda
+        como deuda de esa atención. Cada pago tiene **un solo medio de pago**;
       - el concepto es un **servicio activo** de la lista (y entonces se copia su nombre) o
         un **texto libre**. El importe se puede cambiar: el precio de la lista es una
         sugerencia;
-      - **particular o con obra social.** Con obra social se anota lo que paga el paciente
-        y, si se sabe, lo que cubre la obra social. ⚠ **Lo que cubre la obra social no
-        entra a la caja**: queda anotado en el cargo, para la etapa de obras sociales. La
-        obra social **es la de la ficha del paciente** en ese momento, copiada por nombre;
-      - ⚠ **Hoy no se puede registrar una atención que la obra social cubre entera** (el
-        paciente no paga nada): no hay cobro que registrar. Llega con la etapa de obras
-        sociales;
-      - **un turno admite un solo cobro vigente.** Es la barrera contra el doble cobro. Un
-        segundo concepto del mismo turno se cobra desde la ficha, sin asociarlo al turno;
+      - **particular o con obra social.** Con obra social se anota lo que le corresponde al
+        paciente y, si se sabe, lo que cubre la obra social. ⚠ **Lo que cubre la obra
+        social no entra a la caja**: queda anotado en la atención, para la etapa de obras
+        sociales. La obra social **es la de la ficha del paciente** en ese momento, copiada
+        por nombre;
+      - **una atención que la obra social cubre entera se puede registrar** (desde la 055):
+        al paciente le corresponde cero, no hay cobro ni deuda, y queda anotada. **Sin obra
+        social, cero no se acepta**;
+      - **un turno admite una sola atención vigente.** Es la barrera contra el doble cobro.
+        Un segundo concepto del mismo turno se cobra desde la ficha, sin asociarlo al turno;
       - **la fecha es hoy.** Solo el médico, o quien tenga `ver_finanzas`, puede cargar un
         cobro con una fecha anterior. Nunca futura;
-      - a un paciente **archivado** no se le registran cobros;
+      - a un paciente **archivado** no se le registran atenciones nuevas, **pero sí se le
+        cobra lo que ya debía**;
       - el medio de pago **hay que elegirlo** (no viene uno marcado), y con obra social el
         importe **no se autocompleta** con el precio del servicio. Las dos cosas son a
         propósito: el coseguro casi nunca es el arancel, y la caja por medio de pago solo
         sirve si el medio es el real.
-    - **Un cobro no se edita ni se borra: se anula**, con motivo (como los documentos).
-      Queda a la vista, tachado, y deja de sumar. Anular un cobro anula también su cargo.
+    - **Pagar una deuda** (desde la cuenta del paciente, desde "Sin cobrar" de la caja o
+      desde el turno):
+      - un pago se aplica a **una** atención: todo lo que debe o una parte, **nunca más**;
+      - entra a la caja **del día en que se paga**, no del día de la atención;
+      - su fecha no puede ser futura ni anterior a la de la atención.
+    - **Nada se edita ni se borra: se anula**, con motivo (como los documentos). Queda a
+      la vista, tachado, y deja de sumar.
+      - **Anular un pago:** si la atención **nació con ese pago** y no tiene otro vigente,
+        se anula también la atención (se cargó mal todo). Si era el pago de una deuda, se
+        anula solo el pago y **la atención vuelve a figurar como deuda**.
+      - **Anular una atención:** solo si no tiene pagos vigentes. Con pagos, primero se
+        anulan los pagos.
       - El **médico** anula cualquiera. El **asistente**, solo lo que registró **él** y solo
         **el mismo día** en que lo registró.
-      - Anulado el cobro de un turno, el turno se puede volver a cobrar.
-    - **La caja del día** (`/finanzas`): lo que entró ese día. Total, total por medio de
-      pago y la lista de movimientos, con los anulados a la vista. Los totales cuentan solo
-      lo vigente.
+      - Anulada la atención de un turno, el turno se puede volver a cobrar.
+    - **La caja del día** (pestaña Caja, la que abre el menú): lo que entró ese día.
+      Total, total por medio de pago y la lista de movimientos, con los anulados a la
+      vista. Los totales cuentan solo lo vigente. Aparte, **"Sin cobrar"**: las atenciones
+      de ese día que no se pagaron del todo, con su total. ⚠ Lo que se debe **no** está
+      sumado en el total del día: la caja es lo que entró.
+    - **La cuenta del paciente** (`/pacientes/[id]/cuenta`, botón "Cuenta" en la ficha): lo
+      que debe, cada atención con su estado —debe, pagada, sin cobro al paciente, anulada—
+      y los pagos de cada una. Desde ahí se cobra una deuda y se anula.
+      - La ve el médico, y el asistente con `ver_pacientes` y además `registrar_cobros` o
+        `ver_finanzas`.
+    - **Deudas** (pestaña Deudas; solo el médico o `ver_finanzas`): quién debe y cuánto,
+      de cualquier fecha, de la deuda más grande a la más chica.
     - **Un paciente o un servicio con cobros no se puede borrar** (se archiva o se
       desactiva). Los anulados también cuentan: siguen siendo un registro. Borrar un turno
       cobrado no borra el cobro: queda sin turno.
     - ⚠ **El dinero se escribe solo a través de funciones de la base**, que hacen la
-      operación entera o nada y validan todo ellas mismas. Ver **nota técnica 56**.
+      operación entera o nada y validan todo ellas mismas. Ver **notas técnicas 56 y 58**.
     - **Decisiones tomadas para lo que viene** (todavía sin construir):
       - los medios de pago y las categorías de gasto son listas, no reglas fijas;
       - cada atención guarda qué profesional la hizo, aunque hoy sea siempre el titular.
-    - **Etapas:** 1) cobros y caja del día (✅ hecha) · 2) cuenta del paciente · 3) gastos
-      y reportes · 4) obras sociales. Detalle y lo que queda afuera:
-      `PENDIENTES.md` → *Finanzas*.
-    - Cómo se ve: `DESIGN.md` → *Finanzas*. Dinero en el código: **notas técnicas 55 y 56**.
+    - **Etapas:** 1) cobros y caja del día (✅ hecha) · 2) cuenta del paciente (🔶 hecha la
+      primera rama: deudas, pagos en partes y cuenta; faltan pagar varias atenciones
+      juntas, el recibo y el estado de cuenta) · 3) gastos y reportes · 4) obras sociales.
+      Detalle y lo que queda afuera: `PENDIENTES.md` → *Finanzas*.
+    - Cómo se ve: `DESIGN.md` → *Finanzas*. Dinero en el código: **notas técnicas 55, 56 y
+      58**.
 
 ---
 
@@ -1388,6 +1423,50 @@ la hoja de ruta de diciembre (`PENDIENTES.md` → *Hoja de ruta*). ⚠ **Ninguna
   app: ingreso, cada sección, abrir un archivo guardado, crear y borrar un turno, el
   asistente, y la verificación pública de un documento sin sesión.
 
+**FINANZAS — etapa 2, rama 1: deudas y cuenta del paciente, CON migración 055** (2026-12-29).
+- **`feat/finanzas-deudas`.** Una atención puede quedar sin pagar, pagarse en partes y
+  pagarse otro día. Pantallas nuevas: la cuenta del paciente y la pestaña Deudas. Reglas:
+  regla de negocio 18. Cómo está hecho: **nota técnica 58**.
+- **Migración 055**, aplicada el 2026-12-29 y verificada en el catálogo ese día:
+  - tabla nueva `cobro_aplicaciones` (qué parte de un cobro paga qué cargo); los dos
+    cobros que existían, todos de prueba, se convirtieron uno a uno; `cobros` perdió su
+    columna de cargo;
+  - las tres tablas se leen directo **solo con `ver_finanzas`**;
+  - funciones nuevas: `registrar_cargo`, `registrar_pago`, `anular_cargo`,
+    `estado_cobro_turno`, `cuenta_paciente` y `deudas_consultorio`; cambiaron
+    `anular_cobro` y `caja_del_dia`;
+  - quedan **por compatibilidad** `registrar_cobro` y `turno_tiene_cobro`, que la app ya
+    no llama. ⚠ **Se borran en la próxima migración de Finanzas.**
+- **Código nuevo:** el formulario de cobro con "Le corresponde pagar" y "Paga ahora"; el
+  formulario de pago, en dos piezas; el diálogo de anular, compartido; la cuenta del
+  paciente; la sección "Sin cobrar" de la caja; y en el turnero, el bloque de cobro con
+  cuatro estados.
+- **Finanzas pasó a ser una sola ruta con pestañas** (pedido de Facu al verla): antes eran
+  tres páginas con título y ancho distintos. La página dibuja el marco y cada pestaña es
+  un componente de servidor que carga solo lo suyo. Las direcciones `/finanzas/servicios`
+  y `/finanzas/deudas` dejaron de existir, sin redirección.
+- ⚠ **El consultorio real empezó a usar Finanzas el 2026-12-29**, antes del merge de esta
+  rama: cargó un servicio y registró tres cobros con el código anterior, a través de la
+  función de compatibilidad. **Desde ese día las tablas de Finanzas tienen datos reales.**
+- **Cómo se probó:**
+  - la migración, antes de aplicarla, en una réplica local en Postgres 17: la conversión
+    de los cobros existentes y un guion de 139 chequeos de roles y permisos; y en dos
+    sesiones a la vez, dos pagos simultáneos de la misma deuda (entra uno) y una anulación
+    cruzada con un pago;
+  - que el código **ya desplegado** aceptara lo que devuelve la caja nueva: por eso la
+    migración se pudo aplicar antes que el código;
+  - el archivo de la migración que se aplicó es idéntico, byte a byte, al probado; el
+    guion de 139 se corrió después en la base real;
+  - con el código real de la rama: lo que devuelven las funciones contra lo que espera
+    la app, en 20 respuestas de distintos usuarios; el formulario de cobro en 13
+    combinaciones, y las válidas ejecutadas contra la función real; la resta para mostrar,
+    en 300.000 casos;
+  - `schema.sql`: sus bloques de Finanzas, aplicados a una réplica, dejan el mismo
+    catálogo que las migraciones (columnas, restricciones, índices, políticas, privilegios
+    y funciones);
+  - la pantalla, a mano con el consultorio de prueba. ⚠ Ver en `PENDIENTES.md` →
+    *Finanzas* qué quedó sin confirmar en pantalla.
+
 **Pendiente:** ver `PENDIENTES.md` (pulidos finales en tres bloques: Funcional,
 Seguridad, Estético), la **migración de región de Supabase** (⚠ ya hay pacientes reales
 cargados), el bucket **`difusion`** (aún no creado; `documentos` y `estudios`
@@ -1475,7 +1554,7 @@ organización** (no consolidar en un archivo, no crear uno por entidad).
 | `nota.ts` | `Nota` (+`Insert`/`Update`) |
 | `parametros.ts` | Tipos **genéricos** del catálogo y de las métricas: `ParametroDef`, `OrigenParametro`, `ModuloParametros`, `MetricaCompuestaDef`, `CatalogoParametros`, `RangoCarga`, `Medicion`, `MetricaDef`. ⚠ `clave` y `modulo` son `string` y **no** uniones de literales, a propósito: tienen que aceptar parámetros que todavía no existen en el código. Los literales viven en el catálogo concreto (nota 50) |
 | `estadisticas.ts` | `EstadisticasConsultorio` (⚠ la forma del **`jsonb`** que devuelve la RPC, **no** una fila de tabla), `EstadisticasPorEstado`, `EstadisticasIntervalo`, `Granularidad`, `PeriodoClave`. Se valida en el servidor con `estadisticasConsultorioSchema` (`lib/validations/estadisticas.schema.ts`), que está anotado con el tipo: si uno cambia y el otro no, deja de compilar |
-| `finanzas.ts` | `Servicio` (la fila) y `ServicioFormInput` (lo que manda el formulario: el precio viaja **como texto** y lo interpreta el servidor). De los cobros: `CobroFormInput` (los importes también como texto), `DatosParaCobro` y `ServicioParaCobro` (lo que necesita el formulario de un paciente), y `CajaDelDia`, `MovimientoCaja`, `TotalPorMedio`, `EstadoCobro` (⚠ la forma del **`jsonb`** que devuelve `caja_del_dia`, **no** filas de tabla; se valida en el servidor con `cajaDelDiaSchema`, anotado con el tipo) |
+| `finanzas.ts` | `Servicio` (la fila) y `ServicioFormInput` (lo que manda el formulario: el precio viaja **como texto** y lo interpreta el servidor). De los cobros: `CargoFormInput` y `PagoFormInput` (los importes también como texto), `ModoPago` (todo, parte o nada), `DatosParaCobro`, `DatosParaPago` y `ServicioParaCobro` (lo que necesita cada formulario). ⚠ Lo que devuelven las funciones de la base es **`jsonb`**, no filas de tabla: `CajaDelDia` y `MovimientoCaja` (`caja_del_dia`), `CuentaPaciente`, `AtencionCuenta` y `PagoDeAtencion` (`cuenta_paciente`), `DeudasConsultorio` y `DeudaPaciente` (`deudas_consultorio`), `EstadoCobroTurno` (`estado_cobro_turno`). Cada forma se valida en el servidor con su schema, anotado con el tipo |
 | `periodo.ts` | Lo que comparten los períodos de Estadísticas y de Métricas: `RangoDias` (un rango de días con sus dos instantes; antes `RangoPeriodo`, privado de Estadísticas) y `PreajustePeriodo` (clave, etiqueta y meses). `PeriodoMetricas` vive en `parametros.ts`, porque es de Métricas |
 | `index.ts` | **barrel** — solo `export *`, sin declaraciones propias |
 
@@ -1532,12 +1611,18 @@ todos nacieron de encontrar el mismo criterio duplicado y divergido en varios ar
 | `importeSchema`, `servicioSchema` | `src/lib/validations/servicio.schema.ts` | Texto → importe válido, con mensajes claros. Lo usan el formulario y la acción de servidor; manda la del servidor. Desde la rama de cobros, `importeSchema` sale de la fábrica de abajo |
 | **`crearImporteSchema`**, `crearImporteOpcionalSchema` | `src/lib/validations/importe.schema.ts` | **Fábrica** de validaciones para un importe tipeado: recibe cómo se nombra ("El precio", "Lo que paga el paciente") y si admite cero. Un solo criterio de lectura y un solo juego de mensajes para servicios y cobros. La opcional devuelve vacío como "no se sabe" |
 | `cobroSchema`, `motivoAnulacionSchema`, `esDiaDeCajaValido` | `src/lib/validations/cobro.schema.ts` | La validación del formulario de cobro y del motivo de anulación, con los mismos límites que las tablas. ⚠ Es para dar mensajes claros: **la que decide es la base**. `esDiaDeCajaValido` también valida el día pedido por URL en la caja |
-| `cajaDelDiaSchema` | `src/lib/validations/caja.schema.ts` | Comprueba en el servidor la forma de lo que devuelve `caja_del_dia`, antes de pasarlo a la pantalla. Mismo criterio que Estadísticas (nota 46) |
+| `cajaDelDiaSchema`, `cuentaPacienteSchema`, `resumenCuentaSchema`, `estadoCobroTurnoSchema`, `deudasConsultorioSchema` | `src/lib/validations/caja.schema.ts`, `cuenta.schema.ts` y `deudas.schema.ts` | Comprueban en el servidor la forma de lo que devuelve cada función de Finanzas, antes de pasarlo a la pantalla. Mismo criterio que Estadísticas (nota 46) |
+| `cargoSchema`, **`problemasCargo`**, `pagaAlgoAhora`, `pagoSchema`, `motivoAnulacionSchema` | `src/lib/validations/cobro.schema.ts` | La validación de la atención y del pago. ⚠ Las reglas que **cruzan campos** viven en `problemasCargo`, una función aparte que llaman el schema y el formulario: en Zod 4 un refinamiento de objeto no corre mientras algún campo tiene error (nota 58) |
+| **`restarImportesParaMostrar`** | `src/lib/finanzas/moneda.ts` | ⚠ La **única** resta de importes fuera de la base: el "Queda debiendo" del formulario de cobro, antes de guardar. En centavos enteros y solo para mostrar. **No agregar otra** (nota 58) |
 | **`MEDIOS_PAGO`**, `esMedioPago` | `src/lib/finanzas/medios-pago.ts` | Los medios de pago que se ofrecen, **como dato**. Se guarda el mismo texto que se muestra, copiado en cada cobro: cambiar la lista no cambia lo ya registrado |
 | **`FINANCIADOR`** | `src/lib/finanzas/financiador.ts` | Cómo se le nombra al usuario el tercero que paga. ⚠ El **único** lugar donde está escrito "obra social": en el código, los tipos y la base se llama "financiador" |
 | **`mensajeErrorFinanzas`**, `MENSAJE_FINANZAS` | `src/lib/finanzas/errores.ts` | De la **clave** con la que rechaza una función de Finanzas (`finanzas.algo`) al texto para el usuario. Un solo lugar para los textos; los reusa la validación para que el mismo problema diga lo mismo lo detecte quien lo detecte. Ver **nota técnica 56** |
 | `CobroForm`, `CobroDialog`, `BotonCobrar` | `src/components/finanzas/cobro-form.tsx` y `cobro-dialog.tsx` | El formulario de cobro **sin diálogo** (lo usa el modal del turno, por intercambio de vista), el diálogo que lo envuelve (con un paso de búsqueda si no hay paciente) y el botón que lo abre desde una página de servidor |
-| `FinanzasNav` | `src/components/finanzas/finanzas-nav.tsx` | La navegación Caja / Servicios, con enlaces. Va debajo del encabezado en las páginas de la sección |
+| `PagoForm`, `PagoDialog` | `src/components/finanzas/pago-form.tsx` y `pago-dialog.tsx` | El pago de una atención que debe, con el mismo reparto: el formulario solo (turnero) y el diálogo (cuenta del paciente y "Sin cobrar" de la caja). Lee lo que se debe **al abrir**, con `datosParaPago` |
+| `DialogoAnular`, `BotonAnular` | `src/components/finanzas/dialogo-anular.tsx` | La confirmación de anular con motivo obligatorio, compartida por la caja y la cuenta |
+| `SelectorMedioPago` | `src/components/finanzas/selector-medio-pago.tsx` | La fila de medios de pago, sin ninguno marcado. La comparten el cobro y el pago |
+| `SeccionCaja`, `SeccionDeudas`, `SeccionServicios` | `src/components/finanzas/seccion-*.tsx` | El contenido de cada pestaña de `/finanzas`: componentes **de servidor** que cargan solo sus datos. El marco lo dibuja la página |
+| `FinanzasNav` | `src/components/finanzas/finanzas-nav.tsx` | Las pestañas Caja / Deudas / Servicios, con enlaces a `/finanzas` y a `?seccion=`. Componente de cliente: lee los permisos del contexto para mostrar "Deudas" solo a quien puede entrar |
 | **`navItemVisible`** | `src/constants/nav-items.ts` | ¿Se muestra este ítem del menú? Acepta un permiso o una lista (alcanza con uno); con lista vacía, no |
 | `LeyendaGrafico`, `GraficoSoloImpresion` y los estilos comunes | `src/components/shared/grafico-comun.tsx` | Lo que comparten los gráficos de Estadísticas y de Métricas: ticks, tooltip, leyenda en HTML, y el envoltorio, tamaño y escalado del gráfico que solo se imprime (nota 48) |
 | `ControlSegmentado` | `src/components/shared/control-segmentado.tsx` | Dos o tres opciones cortas y excluyentes (Día / Semana / Mes). Sin estado propio: el valor lo decide quien lo usa. Dos tamaños: el normal y el táctil, de 40 px de alto. Lo usa el turnero en el celular; ⚠ Estadísticas todavía dibuja el suyo a mano y puede adoptarlo. |
@@ -1572,12 +1657,12 @@ todos nacieron de encontrar el mismo criterio duplicado y divergido en varios ar
    el mismo error estaba copiado en `schema.sql`. Los dos se corrigieron.
    **Hoy el punto de partida es `supabase/migrations/000_baseline.sql`** — ver la sección
    *Documentación del proyecto*.
-7. **Migraciones nuevas: numerar desde 055.** El historial archivado llega hasta la `047`, y la
+7. **Migraciones nuevas: numerar desde 056.** El historial archivado llega hasta la `047`, y la
    **`048`** (drop de `turnos.color`, aplicada el 2026-08-25) vive suelta en
    `supabase/migrations/`, al lado del baseline. Su
    numeración **no se reinicia ni se renumera**. Una migración nueva va en
    `supabase/migrations/` (al lado del baseline, **no** dentro de `_historico/`) y sigue la
-   cuenta: `055`, `056`… El orden efectivo para un entorno nuevo es `000_baseline.sql` y
+   cuenta: `056`, `057`… El orden efectivo para un entorno nuevo es `000_baseline.sql` y
    después las que se hayan agregado — ⚠ **la 048 NO**: su efecto ya está incorporado al
    baseline, que refleja el estado de producción.
    **La `049` SÍ** (función `estadisticas_consultorio`, aplicada el 2026-12-14): es posterior
@@ -1585,8 +1670,9 @@ todos nacieron de encontrar el mismo criterio duplicado y divergido en varios ar
    `profiles`, aplicada en diciembre de 2026). **Y la `051`** (inmutabilidad en la base,
    aplicada el 2026-12-21), **la `052`** (Finanzas: permisos y servicios) **y la `053`**
    (Finanzas: cobros y caja del día) **y la `054`** (quitar privilegios sin uso), las tres
-   aplicadas el 2026-12-28. Un entorno nuevo es baseline + 049 + 050 + 051 + 052 + 053 +
-   054. ⚠ La 054 **requiere Postgres 17** (nota técnica 57).
+   aplicadas el 2026-12-28. **Y la `055`** (Finanzas: deudas y cuenta del paciente),
+   aplicada el 2026-12-29. Un entorno nuevo es baseline + 049 + 050 + 051 + 052 + 053 +
+   054 + 055. ⚠ La 054 **requiere Postgres 17** (nota técnica 57).
 8. **Migración 025 (seguridad):** `verificar_documento` ya **no expone** DNI completo ni
    contenido clínico (devuelve DNI enmascarado, fija `search_path`, y solo `service_role`
    puede ejecutarla); se dropearon dos RLS huérfanas en `consultas` que salteaban los
@@ -3109,9 +3195,9 @@ todos nacieron de encontrar el mismo criterio duplicado y divergido en varios ar
       con reglas entre ellas. Con escritura directa, cada regla habría que repetirla en una
       política, y aun así una fila podría quedar sin la otra. Con una función, la operación
       es entera o no es, y las reglas están en un solo lugar.
-    - **Cómo.** `cargos` y `cobros` solo tienen lectura para los usuarios. Se escriben con:
-      - `registrar_cobro(...)`: crea el cargo y su cobro;
-      - `anular_cobro(id, motivo)`: anula el cobro y su cargo.
+    - **Cómo.** Las tablas del dinero solo tienen lectura para los usuarios. Se escriben
+      con funciones: en la 053, `registrar_cobro` y `anular_cobro`; **desde la 055**,
+      `registrar_cargo`, `registrar_pago`, `anular_cobro` y `anular_cargo` (nota 58).
       Corren con los privilegios del dueño y **hacen ellas mismas todos los chequeos**:
       sesión, consultorio, permisos, que el paciente, el servicio y el turno sean del
       consultorio, importes, fecha. ⚠ Una función así **saltea la RLS**: lo que no chequee
@@ -3120,13 +3206,10 @@ todos nacieron de encontrar el mismo criterio duplicado y divergido en varios ar
       `finanzas.sin_permiso`…), con código de permiso o de regla. La app **traduce la clave
       a un texto en un solo archivo** (`lib/finanzas/errores.ts`). Una clave nueva en la
       base sin su texto cae en un mensaje genérico y queda en el log.
-    - **Leer es distinto: ahí sí manda la RLS.**
-      - `caja_del_dia(fecha)` corre con los permisos de **quien la llama**. Por eso
-        respeta sola la regla de "solo hoy" y la de los pacientes: a quien no tiene
-        `ver_pacientes`, el nombre del paciente le llega vacío y la caja muestra un guion.
-      - `turno_tiene_cobro(turno)` es la excepción: corre con privilegios del dueño y
-        devuelve **solo sí o no**. Hace falta porque quien solo registra no ve los cobros
-        de otros días, y sin ella un turno cobrado ayer se le mostraría como "sin cobrar".
+    - **Leer:** ⚠ **esto cambió con la 055; vale la nota 58.** En la 053 la caja corría
+      con los permisos de quien la llamaba y la RLS decidía sola qué se veía, con una
+      excepción (`turno_tiene_cobro`, que contestaba solo sí o no). Desde la 055, quien
+      solo registra **no lee las tablas**: lee por funciones que corren como el dueño.
     - ⚠ **Una función nueva nace ejecutable por cualquiera**, visitantes sin sesión
       incluidos: es el comportamiento de Postgres, igual que las tablas de la nota 55. Toda
       migración que cree una función tiene que quitarle la ejecución al público y dársela
@@ -3140,13 +3223,14 @@ todos nacieron de encontrar el mismo criterio duplicado y divergido en varios ar
       vez de redondearlo (la nota 55 advierte que una columna sí redondea).
     - **Las sumas de la caja vienen hechas de la base.** La pantalla no suma importes, ni
       siquiera para mostrar un total: el pie del formulario muestra lo que paga el
-      paciente, no "paciente más obra social".
+      paciente, no "paciente más obra social". (Desde la 055 hay **una** resta permitida,
+      solo para mostrar: nota 58.)
     - **Una regla declarada vale más que una chequeada.** Tres cosas están en la tabla y no
       solo en la función, para que ni un error futuro de la función pueda romperlas:
       - un turno, como mucho un cargo vigente (índice único parcial). Es lo que resuelve
         dos cobros **al mismo tiempo**: el chequeo previo de la función no alcanza;
       - un cobro es del mismo consultorio y del mismo paciente que su cargo (clave foránea
-        compuesta);
+        compuesta; desde la 055, son dos, en la tabla de aplicaciones);
       - una anulación está completa (quién, cuándo y por qué) o no está.
     - **Copiar en el momento lo que puede cambiar.** El concepto, el nombre de la obra
       social y el medio de pago se guardan como texto en el cobro. Renombrar un servicio,
@@ -3215,3 +3299,77 @@ todos nacieron de encontrar el mismo criterio duplicado y divergido en varios ar
       qué hace el código en las rutas sin sesión. Y el guion de prueba tiene que mostrar
       las dos cosas: que lo que se quiso cerrar quedó cerrado y que **lo demás sigue
       andando**.
+58. **UNA DEUDA NO SE GUARDA: SE CALCULA. Y QUIEN SOLO REGISTRA LEE POR FUNCIONES.**
+    Migración 055 (diciembre de 2026). Continúa la nota 56, y la corrige donde se indica.
+    - **El modelo son tres tablas.** El **cargo** es lo que se debe por una atención; el
+      **cobro** es plata que entró; la **aplicación** dice qué parte de qué cobro paga qué
+      cargo. En la 053 un cobro apuntaba directo a su cargo, y eso solo servía mientras
+      el paciente pagara todo en el momento.
+      - Hoy cada cobro tiene **una sola** aplicación. La tabla existe para que un pago
+        pueda repartirse entre varias atenciones (la rama que sigue) sin volver a migrar
+        datos de dinero.
+      - **Por qué se hizo en este momento:** el consultorio real todavía no tenía cobros.
+        ⚠ Ya los tiene: el próximo cambio de modelo en estas tablas migra datos reales.
+    - ⚠ **Lo que se debe no está escrito en ninguna columna.** Es el importe del cargo
+      menos sus aplicaciones de cobros **vigentes**. El estado de una atención (pendiente,
+      parcial, pagada, cubierta, anulada) tampoco se guarda: se deduce. Un saldo guardado
+      puede quedar desfasado de sus pagos; uno calculado, no.
+    - **`inicial`** marca la aplicación del pago que nació junto con la atención. Decide
+      qué pasa al anular (regla 18): anular el pago inicial de una atención sin otro pago
+      vigente anula también la atención; anular un pago posterior le devuelve la deuda.
+    - **Escribir:** `registrar_cargo` (la atención y, si paga algo, su cobro; lo pagado
+      vacío significa "todo" y cero significa "nada"), `registrar_pago`, `anular_cobro` y
+      `anular_cargo`. Mismas reglas que la nota 56.
+      - ⚠ **Dos pagos a la vez de la misma deuda:** `registrar_pago` **bloquea el cargo**
+        antes de mirar cuánto se debe. Sin ese bloqueo, dos pagos simultáneos leerían el
+        mismo saldo y entre los dos lo superarían. Se probó con dos sesiones.
+    - ⚠ **Leer: la regla nueva no se pudo escribir como política.** "Quien solo registra
+      ve lo de hoy **y lo que se debe de cualquier fecha**" cruza tablas: ver un cobro
+      depende de su cargo, y saber si un cargo debe depende de sus cobros. Dos políticas
+      así se llaman entre sí sin fin. Lo que quedó:
+      - las tres tablas se leen directo **solo con `ver_finanzas`**;
+      - quien solo registra lee por **funciones que corren como el dueño** y aplican ellas
+        el alcance: `cuenta_paciente`, `estado_cobro_turno` y `caja_del_dia`;
+      - ⚠ por lo mismo, **la caja ya no respeta sola la RLS**: es la función la que le
+        oculta el nombre del paciente a quien no tiene `ver_pacientes`. Lo que no chequee
+        ella, no lo chequea nadie;
+      - `deudas_consultorio` sí corre con los permisos de quien la llama, y exige
+        `ver_finanzas`. Con ese permiso y sin `ver_pacientes`, las deudas salen sin nombre.
+    - **`cuenta_paciente` devuelve un alcance:** completo, o solo lo pendiente y lo de
+      hoy. La pantalla lo aclara con una línea. Aun con el alcance chico trae todo lo que
+      se debe: por eso el formulario de pago la usa para leer el saldo **al abrir**.
+    - ⚠ **La única resta de importes fuera de la base** es `restarImportesParaMostrar`:
+      el "Queda debiendo" del formulario de cobro, que se muestra antes de guardar. Resta
+      en centavos enteros y no se guarda. El formulario de pago **no** muestra "lo que
+      sigue debiendo": habría sido una segunda cuenta. **No agregar otra.**
+    - ⚠ **Zod 4: las reglas que cruzan campos, en una función aparte.** Un refinamiento
+      sobre el objeto entero no corre mientras algún campo tenga error, y el usuario vería
+      los errores en dos tandas. `problemasCargo` las evalúa siempre; la llaman el schema
+      del servidor y el formulario.
+    - ⚠ **Ante un error, no suponer "sin cobrar".** El bloque de cobro del turno distingue
+      "no se pudo consultar" (con reintentar) de "sin registrar". Suponer lo segundo
+      ofrecería registrar dos veces la misma atención.
+    - **Lo que se escribió y deja de aplicar no se manda.** El medio elegido cuando se
+      pasa a "Nada", o el importe de la parte al volver a "Todo", se conservan en la
+      pantalla pero viajan vacíos. A la función van siempre todas las claves.
+    - **Cambiar el modelo sin cortar el servicio: migración compatible, después el
+      código, después la limpieza.** La 055 dejó `registrar_cobro` como envoltorio de la
+      función nueva, y mantuvo en lo que devuelve la caja las claves que leía el código
+      anterior. Se comprobó **antes** que el código desplegado aceptara la respuesta
+      nueva. Entre la migración y el merge, el consultorio real registró cobros con el
+      código viejo sin enterarse. ⚠ La limpieza es deuda: `registrar_cobro` y
+      `turno_tiene_cobro` se borran en la próxima migración de Finanzas.
+    - **Una sección con pestañas es una sola ruta.** La página resuelve el acceso y la
+      pestaña y dibuja el marco; cada pestaña es un componente de servidor que carga solo
+      sus datos; el permiso propio de una pestaña se chequea en la página, antes de
+      cargar nada. Ver `DESIGN.md` → *Finanzas*.
+      - ⚠ **Al borrar páginas**, el chequeo de tipos puede fallar por rutas que ya no
+        existen: Next deja tipos generados viejos en su carpeta de caché. Se borra la
+        caché y se vuelve a correr.
+    - **Cómo verificar el snapshot del esquema.** `schema.sql` se mantiene a mano. Sus
+      bloques de Finanzas se aplicaron a una réplica y se comparó el catálogo con el que
+      dejan las migraciones: columnas, restricciones, índices, políticas, privilegios y
+      el cuerpo de cada función. Es barato y conviene repetirlo en cada migración.
+    - **Sin resolver** (detalle en `PENDIENTES.md` → *Finanzas*): `estado_cobro_turno` no
+      exige `ver_pacientes`; el alcance chico se decide por la fecha de la atención y no
+      por el día en que se registró (el doble criterio de la nota 56 sigue en pie).

@@ -43,8 +43,10 @@ decidido**: es el punto de partida para cuando se llegue a ese paso.
    - **✅ Privilegios que nadie usaba** (2026-12-28, migración 054). Ver Bloque B →
      *Aislamiento por tenant a nivel base de datos*.
    - **🔶 Finanzas — EN CURSO** (antes "Contabilidad"). Diseño cerrado el 2026-12-21;
-     hecha la etapa 1, cobros y caja del día (migraciones 052 y 053, 2026-12-28). Sigue la
-     cuenta del paciente. Ver *Finanzas*, más abajo en este bloque.
+     hecha la etapa 1, cobros y caja del día (migraciones 052 y 053, 2026-12-28), y la
+     primera rama de la etapa 2: deudas, pagos en partes y cuenta del paciente (migración
+     055, 2026-12-29). **El consultorio real la usa desde el 2026-12-29.** Sigue pagar
+     varias atenciones juntas. Ver *Finanzas*, más abajo en este bloque.
 3. **⬜ Generalización de la app** a otras profesiones de la salud (nutricionistas,
    psiquiatras, psicólogos, médicos clínicos…). **Decidido:** apunta a un **producto abierto,
    con registro y cobro**, no a invitar a mano a unos pocos colegas.
@@ -242,15 +244,22 @@ Etapas:
     un cobro desde el turno, desde la ficha del paciente o desde la caja, anularlo, y la
     caja del día en `/finanzas`. Las tablas de dinero se escriben solo por funciones de la
     base (`CLAUDE.md` → nota técnica 56).
-- **⬜ Etapa 2 — cuenta del paciente:** deudas, saldos a favor, cobros parciales y estado
-  de cuenta imprimible. Suma lo que la etapa 1 dejó afuera a propósito:
-  - pagar una atención con dos medios de pago;
-  - un recibo para el paciente;
-  - la lista de cobros en la ficha del paciente;
-  - una marca de "cobrado" en el calendario del turnero (hoy se ve solo al abrir el turno).
-  - ⚠ Hoy cada cobro pertenece a un solo cargo. Los pagos parciales entran así (varios
-    cobros para un cargo); un pago que cubra varias atenciones, o un saldo a favor, va a
-    pedir una tabla intermedia. Pasar a ella es mecánico: hoy la relación es uno a uno.
+- **🔶 Etapa 2 — cuenta del paciente.**
+  - **✅ Rama 1 — deudas y cuenta** (`feat/finanzas-deudas`, 2026-12-29, migración 055):
+    una atención puede quedar sin pagar, pagarse en partes y pagarse otro día; la cuenta
+    del paciente; la pestaña Deudas; "Sin cobrar" en la caja; el estado del cobro en el
+    turno; y una atención cubierta entera por la obra social ya se puede registrar. La
+    tabla intermedia entre cobros y cargos ya existe (`CLAUDE.md` → nota técnica 58).
+    Finanzas pasó a ser una sola ruta con tres pestañas.
+  - **⬜ Rama 2 — un pago para varias atenciones:** pagar de una vez todo lo que debe un
+    paciente; pagar con dos medios de pago; saldo a favor.
+    - ⚠ **Esta rama tiene que borrar `registrar_cobro` y `turno_tiene_cobro`**, que
+      quedaron en la base solo para que el código anterior siguiera andando.
+  - **⬜ Rama 3 — papeles y calendario:** un recibo para el paciente; el estado de cuenta
+    imprimible; una marca de "cobrado" o "debe" en el calendario del turnero (hoy se ve
+    solo al abrir el turno).
+  - **⬜ Descuentos y bonificaciones:** hoy no existen. Un descuento se resuelve cargando
+    un importe menor en "Le corresponde pagar", sin que quede anotado que fue un descuento.
 - **⬜ Etapa 3 — gastos y reportes:** ingresos por medio de pago, por servicio y por
   pagador; gastos por categoría; resultado; pendiente de cobro. Imprimir y exportar.
 - **⬜ Etapa 4 — obras sociales:** lo pendiente por cada una, lo presentado y lo cobrado,
@@ -266,15 +275,55 @@ Afuera, a propósito, y sumable después sin rehacer nada:
 - **Listas propias de medios de pago y de categorías de gasto** por profesional: arrancan
   como una lista común.
 
+Observaciones de la etapa 2, rama 1 (deudas y cuenta):
+
+- **⬜ CONFIRMAR EN PANTALLA EL GUARDADO DE LO NUEVO.** Al escribir esta documentación
+  (2026-12-29, 16 h), la base no tenía **ninguna** atención registrada desde las pantallas
+  nuevas: ni un pago en partes, ni una atención sin pago, ni el pago de una deuda, ni una
+  anulación. Los cinco cobros que había eran todos pagos completos, hechos con el código
+  anterior (dos de prueba y tres del consultorio real). Todo eso está probado contra la
+  función real de la base y con el código real del formulario, pero **no hay constancia de
+  haberlo hecho de punta a punta desde el navegador**. Recorrido corto, con el consultorio
+  de prueba: cobrar "Una parte", cobrar "Nada", pagar esa deuda desde la cuenta, anular
+  ese pago y anular la atención.
+  - Incluye la anulación que ya había quedado sin probar en la rama de cobros.
+- **⬜ PREGUNTAS PARA EL CONSULTORIO REAL**, enviadas con el instructivo del 2026-12-29:
+  si se usa "Sin cobrar" y la pestaña Deudas; qué medios de pago faltan o sobran; si hace
+  falta un recibo; si se hacen descuentos; cuántas atenciones cubre entera la obra social
+  y cómo se le factura a las obras sociales (etapa 4); y si los asistentes van a cobrar.
+- **⬜ Los asistentes del consultorio real no tienen "Registrar cobros"** (2026-12-29):
+  hoy cobra solo el titular. Es decisión suya.
+- **⬜ `estado_cobro_turno` no exige "Ver pacientes"**, a diferencia de cobrar. Devuelve
+  solo el estado y los importes de la atención de un turno del propio consultorio, y la
+  pantalla igual pide el permiso para mostrar el bloque. Alinearla es una línea en la
+  próxima migración.
+- **⬜ Con "Ver finanzas" y sin "Ver pacientes", las deudas salen sin nombre** (un guion,
+  sin enlace). Es coherente con la caja, pero una lista de deudas sin nombres sirve de
+  poco: decidir si esa combinación de permisos tiene sentido.
+- **⬜ El alcance de quien solo registra se decide por la fecha de la atención**, no por el
+  día en que se registró. Si el médico carga hoy una atención con fecha de ayer y queda
+  pagada, ese asistente no la ve aunque sea de hoy. Es el doble criterio de "hoy" que ya
+  estaba anotado.
+  - Con ese alcance, la cuenta muestra todos los pagos de las atenciones visibles,
+    también los de otros días y los anulados. Son de atenciones que ya ve.
+- **⬜ Pagar la deuda de un paciente archivado se permite**, y registrarle una atención
+  nueva no. Decidido al construirlo; no hay una regla escrita antes.
+- **⬜ Anular el pago inicial de una atención pagada en partes anula la atención entera**,
+  con lo que quedaba debiendo. Es lo buscado (se cargó mal), pero si en el uso real
+  alguien quería anular solo el pago, hoy tiene que volver a cargar la atención.
+- **⬜ Las listas de Deudas y Servicios, a todo el ancho**, pueden verse vacías en un
+  monitor grande: son dos datos por fila. Si molesta, se ajusta el contenido y no el marco
+  (`DESIGN.md` → *Finanzas*).
+- **⬜ Menor:** en la caja, para un pago ya anulado la función puede decir que "anula la
+  atención" sin que corresponda. No se muestra: a un anulado no se le ofrece anular.
+- **⬜ Menor:** las direcciones viejas `/finanzas/servicios` y `/finanzas/deudas` dan
+  "no encontrado". Servicios estuvo publicada un día; si alguien la guardó, la pierde.
+- El guion de prueba de la 055 no está en el repositorio.
+
 Observaciones de la rama 2 (cobros):
 
-- **⬜ PROBAR LA ANULACIÓN EN PANTALLA.** Al cerrar la rama, el consultorio de prueba tenía
-  dos cobros y ninguno anulado. La anulación está cubierta por los guiones de la base,
-  pero el diálogo de la caja no quedó ejercitado contra la base real.
-- **⬜ Una atención que la obra social cubre entera no se puede registrar.** Si el paciente
-  no paga nada, no hay cobro, y hoy el cargo nace con su cobro. La tabla ya lo admite; falta
-  la función y un lugar donde verlo. Es de la etapa 4, pero **conviene preguntar cuántos
-  casos así hay en el consultorio real**: si son muchos, se adelanta.
+- **✅ Una atención que la obra social cubre entera ya se puede registrar** (migración
+  055). Sigue valiendo la pregunta de **cuántos casos así hay en el consultorio real**.
 - **⬜ Un turno, un cobro.** Un segundo concepto del mismo turno se cobra desde la ficha, y
   queda sin asociar al turno. Si en el uso real molesta, la salida es permitir varios
   cargos por turno y mover la barrera contra el doble cobro a otro lado.
@@ -284,8 +333,10 @@ Observaciones de la rama 2 (cobros):
 - **⬜ El buscador de pacientes está escrito cuatro veces:** en el turno, en el pedido, en
   el certificado y, desde esta rama, uno chico para el diálogo de cobro. Unificarlos en
   uno compartido.
-- **⬜ Dos criterios de "hoy"** en la base, que hoy coinciden (`CLAUDE.md` → nota 56). Si
-  alguna vez quien solo registra pudiera cargar con otra fecha, hay que alinearlos.
+- **⬜ Dos criterios de "hoy"** en la base (`CLAUDE.md` → notas 56 y 58): lo que ve quien
+  solo registra va por la fecha de la atención; lo que puede anular, por el día en que lo
+  registró. Para lo que registra él coinciden; para lo que carga el médico con otra
+  fecha, no. Alinearlos.
 - **⬜ Quién registró un cobro se ve vacío si ese asistente se desvinculó.** La caja muestra
   un guion. Mismo efecto que en la mensajería (nota técnica 51).
 - **⬜ Menor:** la función de la caja acepta un día futuro y lo devuelve vacío. La app no lo

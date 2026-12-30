@@ -775,21 +775,27 @@ CREATE TRIGGER servicios_updated_at
   BEFORE UPDATE ON public.servicios
   FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
--- ── cargos y cobros ─────────────────────────────────────────────────────────
--- Migración 053 (diciembre de 2026). EL DINERO. Ver CLAUDE.md → regla de negocio 18 y
--- nota técnica 56.
+-- ── cargos, cobros y cobro_aplicaciones ─────────────────────────────────────
+-- Migraciones 053 y 055 (diciembre de 2026). EL DINERO. Ver CLAUDE.md → regla de negocio
+-- 18 y notas técnicas 56 y 58.
 --   · `cargos`: lo que se DEBE por una atención, repartido entre el paciente y un tercero
 --     que paga ("financiador": obra social, prepaga, mutual).
---   · `cobros`: lo que ENTRÓ, con fecha y medio de pago. Cada cobro pertenece a un cargo.
---   · Hoy nacen juntos (el paciente paga su parte completa); quedan separados porque lo
---     que viene —pagos parciales, deudas, lo que debe una obra social— es la diferencia.
---   · ⚠ NADIE ESCRIBE DIRECTO: los usuarios solo leen. Se escriben únicamente con las
---     funciones `registrar_cobro` y `anular_cobro` (sección FUNCIONES).
+--   · `cobros`: lo que ENTRÓ, con fecha y medio de pago.
+--   · `cobro_aplicaciones` (mig. 055): qué parte de un cobro paga qué cargo. Es lo que
+--     permite pagar una atención en partes y otro día. `inicial` marca la aplicación que
+--     nació junto con su cargo (el paciente pagó en el momento).
+--   · ⚠ LO QUE SE DEBE NO SE GUARDA: se calcula (importe del cargo menos sus aplicaciones
+--     de cobros vigentes). Ver la función `finanzas_pagado`.
+--   · ⚠ NADIE ESCRIBE DIRECTO: los usuarios solo leen, y solo con `ver_finanzas`. Se
+--     escriben únicamente con las funciones `registrar_cargo`, `registrar_pago`,
+--     `anular_cobro` y `anular_cargo` (sección FUNCIONES).
 --   · Nada se edita ni se borra: se ANULA. Un CHECK obliga a que la anulación esté completa.
 --   · Lo que puede cambiar se guarda COPIADO: concepto, nombre del financiador, medio de pago.
 --   · Un turno, como mucho un cargo vigente (índice único parcial): la barrera contra el
 --     doble cobro, también el simultáneo.
---   · Un cobro es del mismo consultorio y del mismo paciente que su cargo (FK compuesta).
+--   · Una aplicación es del mismo consultorio y del mismo paciente que su cobro y que su
+--     cargo (dos FK compuestas).
+--   · Un cargo puede tener importe cero para el paciente si lo cubre un financiador (055).
 --   · ON DELETE RESTRICT hacia pacientes y servicios; SET NULL hacia turnos y obras sociales.
 CREATE TABLE public.cargos (
   id                         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -813,8 +819,9 @@ CREATE TABLE public.cargos (
   anulado_motivo             text,
   creado_por                 uuid NOT NULL REFERENCES public.profiles(id),
   created_at                 timestamptz NOT NULL DEFAULT now(),
+  -- Cero para el paciente solo si hay financiador (migración 055).
   CONSTRAINT cargos_importe_positivo
-    CHECK (importe_paciente + importe_financiador > 0),
+    CHECK (importe_paciente + importe_financiador > 0 OR financiador_nombre IS NOT NULL),
   -- Sin financiador no hay importe ni obra social del financiador.
   CONSTRAINT cargos_financiador_coherente
     CHECK (financiador_nombre IS NOT NULL
@@ -824,7 +831,7 @@ CREATE TABLE public.cargos (
     CHECK ((estado = 'vigente' AND anulado_at IS NULL AND anulado_por IS NULL AND anulado_motivo IS NULL)
         OR (estado = 'anulado' AND anulado_at IS NOT NULL AND anulado_por IS NOT NULL
             AND char_length(btrim(anulado_motivo)) BETWEEN 3 AND 300)),
-  -- Destino de la FK compuesta de `cobros`.
+  -- Destino de la FK compuesta de `cobro_aplicaciones`.
   CONSTRAINT cargos_id_medico_paciente_key UNIQUE (id, medico_id, paciente_id)
 );
 CREATE INDEX cargos_medico_fecha_idx ON public.cargos (medico_id, fecha);
@@ -837,7 +844,6 @@ CREATE UNIQUE INDEX cargos_turno_vigente_key
 CREATE TABLE public.cobros (
   id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   medico_id      uuid NOT NULL REFERENCES public.profiles(id),
-  cargo_id       uuid NOT NULL,
   paciente_id    uuid NOT NULL REFERENCES public.pacientes(id) ON DELETE RESTRICT,
   fecha          date NOT NULL,
   importe        numeric(12,2) NOT NULL CHECK (importe > 0),
@@ -848,18 +854,36 @@ CREATE TABLE public.cobros (
   anulado_motivo text,
   registrado_por uuid NOT NULL REFERENCES public.profiles(id),
   created_at     timestamptz NOT NULL DEFAULT now(),
-  -- El cobro es del mismo consultorio y del mismo paciente que su cargo.
-  CONSTRAINT cobros_cargo_fkey
-    FOREIGN KEY (cargo_id, medico_id, paciente_id)
-    REFERENCES public.cargos (id, medico_id, paciente_id) ON DELETE RESTRICT,
   CONSTRAINT cobros_anulacion_coherente
     CHECK ((estado = 'vigente' AND anulado_at IS NULL AND anulado_por IS NULL AND anulado_motivo IS NULL)
         OR (estado = 'anulado' AND anulado_at IS NOT NULL AND anulado_por IS NOT NULL
-            AND char_length(btrim(anulado_motivo)) BETWEEN 3 AND 300))
+            AND char_length(btrim(anulado_motivo)) BETWEEN 3 AND 300)),
+  -- Destino de la FK compuesta de `cobro_aplicaciones` (migración 055).
+  CONSTRAINT cobros_id_medico_paciente_key UNIQUE (id, medico_id, paciente_id)
 );
 CREATE INDEX cobros_medico_fecha_idx ON public.cobros (medico_id, fecha);
-CREATE INDEX cobros_cargo_idx        ON public.cobros (cargo_id);
 CREATE INDEX cobros_paciente_idx     ON public.cobros (paciente_id);
+
+CREATE TABLE public.cobro_aplicaciones (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  medico_id   uuid NOT NULL REFERENCES public.profiles(id),
+  paciente_id uuid NOT NULL REFERENCES public.pacientes(id) ON DELETE RESTRICT,
+  cobro_id    uuid NOT NULL,
+  cargo_id    uuid NOT NULL,
+  importe     numeric(12,2) NOT NULL CHECK (importe > 0),
+  -- La aplicación nació junto con su cargo (el paciente pagó en el momento).
+  inicial     boolean NOT NULL DEFAULT false,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT cobro_aplicaciones_cobro_fkey
+    FOREIGN KEY (cobro_id, medico_id, paciente_id)
+    REFERENCES public.cobros (id, medico_id, paciente_id) ON DELETE RESTRICT,
+  CONSTRAINT cobro_aplicaciones_cargo_fkey
+    FOREIGN KEY (cargo_id, medico_id, paciente_id)
+    REFERENCES public.cargos (id, medico_id, paciente_id) ON DELETE RESTRICT,
+  CONSTRAINT cobro_aplicaciones_cobro_cargo_key UNIQUE (cobro_id, cargo_id)
+);
+CREATE INDEX cobro_aplicaciones_cargo_idx    ON public.cobro_aplicaciones (cargo_id);
+CREATE INDEX cobro_aplicaciones_paciente_idx ON public.cobro_aplicaciones (paciente_id);
 
 -- ── mensajes_internos ───────────────────────────────────────────────────────
 -- Mensajería interna asíncrona (individual o grupal). medico_id = tenant key.
@@ -1441,15 +1465,23 @@ REVOKE EXECUTE ON FUNCTION public.estadisticas_consultorio(timestamptz, timestam
 GRANT  EXECUTE ON FUNCTION public.estadisticas_consultorio(timestamptz, timestamptz, text) TO authenticated;
 
 
--- ── Finanzas: hoy_ar, registrar_cobro, anular_cobro, turno_tiene_cobro, caja_del_dia ──
--- Migración 053 (aplicada el 2026-12-28). Ver CLAUDE.md → nota técnica 56.
+-- ── Finanzas: las funciones del dinero ──────────────────────────────────────
+-- Migraciones 053 y 055 (la 055, aplicada el 2026-12-29). Ver CLAUDE.md → notas técnicas
+-- 56 y 58.
 --   · `hoy_ar()`: "hoy" del consultorio. El ÚNICO lugar de la base donde está escrita la
 --     zona horaria para Finanzas.
---   · `registrar_cobro` y `anular_cobro`: SECURITY DEFINER. Son la única forma de escribir
---     `cargos` y `cobros`, y hacen ellas mismas TODOS los chequeos. Rechazan con una clave
+--   · ESCRIBIR — `registrar_cargo`, `registrar_pago`, `anular_cobro`, `anular_cargo`:
+--     SECURITY DEFINER. Son la única forma de escribir `cargos`, `cobros` y
+--     `cobro_aplicaciones`, y hacen ellas mismas TODOS los chequeos. Rechazan con una clave
 --     estable en el mensaje (`finanzas.algo`), que la app traduce a un texto.
---   · `turno_tiene_cobro`: SECURITY DEFINER, devuelve solo sí o no.
---   · `caja_del_dia`: SECURITY INVOKER; respeta la RLS de quien la llama. Suma en la base.
+--   · LEER — `cuenta_paciente`, `estado_cobro_turno` y `caja_del_dia`: SECURITY DEFINER.
+--     Quien solo registra cobros no lee las tablas: lee por estas funciones, que aplican
+--     ellas el alcance (lo pendiente y lo de hoy) y ocultan el nombre del paciente a quien
+--     no tiene `ver_pacientes`. `deudas_consultorio`: SECURITY INVOKER, exige `ver_finanzas`.
+--   · `finanzas_pagado`: uso interno; no se concede a nadie.
+--   · ⚠ COMPATIBILIDAD: `registrar_cobro` (envoltorio de `registrar_cargo`) y
+--     `turno_tiene_cobro` ya no las llama la app. Se borran en la próxima migración de
+--     Finanzas.
 --   · ⚠ Una función nueva nace ejecutable por PUBLIC: al final se le quita y se le da solo
 --     a `authenticated`.
 --   · ⚠ NO están en `000_baseline.sql`: son posteriores.
@@ -1462,19 +1494,33 @@ AS $function$
   SELECT (now() AT TIME ZONE 'America/Argentina/Buenos_Aires')::date
 $function$;
 
--- ── 3. Registrar un cobro ───────────────────────────────────────────────────
--- Crea el cargo y su cobro. Devuelve el id del cobro.
---   p_servicio_id NULL = concepto libre (va en p_concepto). Con servicio,
---     p_concepto se ignora y el concepto es el nombre del servicio.
---   p_importe_paciente = lo que paga el paciente ahora (entra a la caja).
---   p_con_obra_social  = el financiador se toma de la ficha del paciente.
---   p_importe_financiador = lo que cubre el financiador (NULL o 0 si no se sabe).
---   p_fecha NULL = hoy.
-CREATE FUNCTION public.registrar_cobro(
+-- ── Lo pagado de un cargo ────────────────────────────────────────────────
+-- Uso interno de las funciones de abajo (no se concede a nadie): la suma de las
+-- aplicaciones cuyo cobro está vigente. No filtra consultorio: lo hace quien llama.
+CREATE FUNCTION public.finanzas_pagado(p_cargo_id uuid)
+ RETURNS numeric
+ LANGUAGE sql
+ STABLE
+ SET search_path TO 'public'
+AS $function$
+  SELECT coalesce(sum(a.importe), 0)
+    FROM public.cobro_aplicaciones a
+    JOIN public.cobros c ON c.id = a.cobro_id
+   WHERE a.cargo_id = p_cargo_id AND c.estado = 'vigente'
+$function$;
+
+-- ── Registrar una atención, con o sin pago ───────────────────────────────
+-- Devuelve el id del cargo.
+--   p_importe_paciente = lo que le corresponde pagar al paciente (puede ser 0
+--     solo con obra social).
+--   p_importe_pagado   = lo que paga ahora. NULL = todo. 0 = nada (queda debiendo).
+--   p_medio_pago       = obligatorio si paga algo ahora; si no, se ignora.
+CREATE FUNCTION public.registrar_cargo(
   p_paciente_id         uuid,
   p_servicio_id         uuid,
   p_concepto            text,
   p_importe_paciente    numeric,
+  p_importe_pagado      numeric,
   p_con_obra_social     boolean,
   p_importe_financiador numeric,
   p_medio_pago          text,
@@ -1495,7 +1541,9 @@ DECLARE
   v_medico   uuid;
   v_hoy      date := public.hoy_ar();
   v_fecha    date := coalesce(p_fecha, v_hoy);
+  v_con_os   boolean := coalesce(p_con_obra_social, false);
   v_imp_fin  numeric := coalesce(p_importe_financiador, 0);
+  v_pagado   numeric := coalesce(p_importe_pagado, p_importe_paciente);
   v_medio    text := btrim(coalesce(p_medio_pago, ''));
   v_nro      text := nullif(btrim(coalesce(p_nro_comprobante, '')), '');
   v_notas    text := nullif(btrim(coalesce(p_notas, '')), '');
@@ -1551,16 +1599,22 @@ BEGIN
   END IF;
 
   -- ── Importes: no se redondea en silencio ──────────────────────────────────
-  IF p_importe_paciente IS NULL OR p_importe_paciente <= 0 OR p_importe_paciente > c_maximo
-     OR p_importe_paciente <> round(p_importe_paciente, 2) THEN
+  -- Lo que le toca al paciente: cero solo si lo cubre una obra social.
+  IF p_importe_paciente IS NULL OR p_importe_paciente < 0 OR p_importe_paciente > c_maximo
+     OR p_importe_paciente <> round(p_importe_paciente, 2)
+     OR (p_importe_paciente = 0 AND NOT v_con_os) THEN
     RAISE EXCEPTION 'finanzas.importe_invalido';
   END IF;
   IF v_imp_fin < 0 OR v_imp_fin > c_maximo OR v_imp_fin <> round(v_imp_fin, 2) THEN
     RAISE EXCEPTION 'finanzas.importe_financiador_invalido';
   END IF;
+  -- Lo que paga ahora: entre nada y todo lo que le toca.
+  IF v_pagado < 0 OR v_pagado > p_importe_paciente OR v_pagado <> round(v_pagado, 2) THEN
+    RAISE EXCEPTION 'finanzas.pago_invalido';
+  END IF;
 
   -- ── Financiador: el de la ficha del paciente ──────────────────────────────
-  IF coalesce(p_con_obra_social, false) THEN
+  IF v_con_os THEN
     IF v_pac_os_nombre IS NULL THEN
       RAISE EXCEPTION 'finanzas.paciente_sin_obra_social';
     END IF;
@@ -1570,8 +1624,8 @@ BEGIN
     RAISE EXCEPTION 'finanzas.importe_financiador_sin_obra_social';
   END IF;
 
-  -- ── Medio de pago y textos ────────────────────────────────────────────────
-  IF char_length(v_medio) NOT BETWEEN 1 AND 40 THEN
+  -- ── Medio de pago (solo si paga algo ahora) y textos ──────────────────────
+  IF v_pagado > 0 AND char_length(v_medio) NOT BETWEEN 1 AND 40 THEN
     RAISE EXCEPTION 'finanzas.medio_pago_invalido';
   END IF;
   IF char_length(v_nro) > 40 OR char_length(v_notas) > 500 THEN
@@ -1586,7 +1640,7 @@ BEGIN
     RAISE EXCEPTION 'finanzas.fecha_solo_hoy' USING ERRCODE = '42501';
   END IF;
 
-  -- ── Turno: del consultorio, de ese paciente, y sin cobro vigente ──────────
+  -- ── Turno: del consultorio, de ese paciente, y sin cargo vigente ──────────
   IF p_turno_id IS NOT NULL THEN
     PERFORM 1 FROM public.turnos t
      WHERE t.id = p_turno_id AND t.medico_id = v_medico
@@ -1600,7 +1654,7 @@ BEGIN
     END IF;
   END IF;
 
-  -- ── Escritura: los dos o ninguno ──────────────────────────────────────────
+  -- ── Escritura: todo o nada ────────────────────────────────────────────────
   BEGIN
     INSERT INTO public.cargos (
       medico_id, paciente_id, fecha, servicio_id, concepto,
@@ -1612,22 +1666,113 @@ BEGIN
       p_turno_id, v_nro, v_notas, v_uid
     ) RETURNING id INTO v_cargo;
   EXCEPTION WHEN unique_violation THEN
-    -- Dos cobros del mismo turno al mismo tiempo: gana el primero.
+    -- Dos registros del mismo turno al mismo tiempo: gana el primero.
     RAISE EXCEPTION 'finanzas.turno_ya_cobrado';
   END;
 
-  INSERT INTO public.cobros (
-    medico_id, cargo_id, paciente_id, fecha, importe, medio_pago, registrado_por
-  ) VALUES (
-    v_medico, v_cargo, p_paciente_id, v_fecha, p_importe_paciente, v_medio, v_uid
-  ) RETURNING id INTO v_cobro;
+  IF v_pagado > 0 THEN
+    INSERT INTO public.cobros (
+      medico_id, paciente_id, fecha, importe, medio_pago, registrado_por
+    ) VALUES (
+      v_medico, p_paciente_id, v_fecha, v_pagado, v_medio, v_uid
+    ) RETURNING id INTO v_cobro;
+
+    INSERT INTO public.cobro_aplicaciones (medico_id, paciente_id, cobro_id, cargo_id, importe, inicial)
+    VALUES (v_medico, p_paciente_id, v_cobro, v_cargo, v_pagado, true);
+  END IF;
+
+  RETURN v_cargo;
+END;
+$function$;
+
+-- ── Registrar el pago de una atención pendiente ──────────────────────────
+-- Devuelve el id del cobro. p_fecha NULL = hoy.
+CREATE FUNCTION public.registrar_pago(
+  p_cargo_id   uuid,
+  p_importe    numeric,
+  p_medio_pago text,
+  p_fecha      date
+)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_uid      uuid := auth.uid();
+  v_medico   uuid;
+  v_hoy      date := public.hoy_ar();
+  v_fecha    date := coalesce(p_fecha, v_hoy);
+  v_medio    text := btrim(coalesce(p_medio_pago, ''));
+  v_paciente uuid;
+  v_estado   text;
+  v_debe     numeric;
+  v_fecha_cargo date;
+  v_saldo    numeric;
+  v_cobro    uuid;
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'finanzas.no_autenticado' USING ERRCODE = '42501';
+  END IF;
+  v_medico := public.get_medico_id();
+  IF v_medico IS NULL THEN
+    RAISE EXCEPTION 'finanzas.sin_consultorio' USING ERRCODE = '42501';
+  END IF;
+  IF NOT (public.check_permiso(v_uid, 'registrar_cobros')
+          AND public.check_permiso(v_uid, 'ver_pacientes')) THEN
+    RAISE EXCEPTION 'finanzas.sin_permiso' USING ERRCODE = '42501';
+  END IF;
+
+  -- FOR UPDATE: dos pagos de la misma atención a la vez van de a uno, y el
+  -- segundo calcula el saldo con el primero ya adentro.
+  SELECT g.paciente_id, g.estado, g.importe_paciente, g.fecha
+    INTO v_paciente, v_estado, v_debe, v_fecha_cargo
+    FROM public.cargos g
+   WHERE g.id = p_cargo_id AND g.medico_id = v_medico
+     FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'finanzas.cargo_no_encontrado';
+  END IF;
+  IF v_estado <> 'vigente' THEN
+    RAISE EXCEPTION 'finanzas.cargo_ya_anulado';
+  END IF;
+
+  v_saldo := v_debe - public.finanzas_pagado(p_cargo_id);
+  IF v_saldo <= 0 THEN
+    RAISE EXCEPTION 'finanzas.cargo_sin_saldo';
+  END IF;
+  IF p_importe IS NULL OR p_importe <= 0 OR p_importe <> round(p_importe, 2) THEN
+    RAISE EXCEPTION 'finanzas.importe_invalido';
+  END IF;
+  IF p_importe > v_saldo THEN
+    RAISE EXCEPTION 'finanzas.pago_supera_saldo';
+  END IF;
+  IF char_length(v_medio) NOT BETWEEN 1 AND 40 THEN
+    RAISE EXCEPTION 'finanzas.medio_pago_invalido';
+  END IF;
+
+  -- Ni futura ni anterior a la atención; sin `ver_finanzas`, solo hoy.
+  IF v_fecha > v_hoy OR v_fecha < v_fecha_cargo THEN
+    RAISE EXCEPTION 'finanzas.fecha_invalida';
+  END IF;
+  IF v_fecha <> v_hoy AND NOT public.check_permiso(v_uid, 'ver_finanzas') THEN
+    RAISE EXCEPTION 'finanzas.fecha_solo_hoy' USING ERRCODE = '42501';
+  END IF;
+
+  INSERT INTO public.cobros (medico_id, paciente_id, fecha, importe, medio_pago, registrado_por)
+  VALUES (v_medico, v_paciente, v_fecha, p_importe, v_medio, v_uid)
+  RETURNING id INTO v_cobro;
+
+  INSERT INTO public.cobro_aplicaciones (medico_id, paciente_id, cobro_id, cargo_id, importe, inicial)
+  VALUES (v_medico, v_paciente, v_cobro, p_cargo_id, p_importe, false);
 
   RETURN v_cobro;
 END;
 $function$;
 
--- ── 4. Anular un cobro ──────────────────────────────────────────────────────
--- Anula el cobro y su cargo (si no le queda otro cobro vigente).
+-- ── Anular un cobro ──────────────────────────────────────────────────────
+-- Anula el pago. Y anula la atención que NACIÓ con ese pago, si no le queda
+-- ningún otro pago vigente. Si era el pago de una deuda, la deuda vuelve a figurar.
 CREATE FUNCTION public.anular_cobro(p_cobro_id uuid, p_motivo text)
  RETURNS void
  LANGUAGE plpgsql
@@ -1639,7 +1784,6 @@ DECLARE
   v_uid     uuid := auth.uid();
   v_medico  uuid;
   v_motivo  text := btrim(coalesce(p_motivo, ''));
-  v_cargo   uuid;
   v_estado  text;
   v_quien   uuid;
   v_creado  timestamptz;
@@ -1659,8 +1803,8 @@ BEGIN
   END IF;
 
   -- FOR UPDATE: dos anulaciones a la vez no pasan las dos.
-  SELECT c.cargo_id, c.estado, c.registrado_por, c.created_at
-    INTO v_cargo, v_estado, v_quien, v_creado
+  SELECT c.estado, c.registrado_por, c.created_at
+    INTO v_estado, v_quien, v_creado
     FROM public.cobros c
    WHERE c.id = p_cobro_id AND c.medico_id = v_medico
      FOR UPDATE;
@@ -1681,38 +1825,223 @@ BEGIN
      SET estado = 'anulado', anulado_at = now(), anulado_por = v_uid, anulado_motivo = v_motivo
    WHERE id = p_cobro_id;
 
+  -- Las atenciones que nacieron con este pago y quedaron sin ningún pago vigente.
   UPDATE public.cargos g
      SET estado = 'anulado', anulado_at = now(), anulado_por = v_uid, anulado_motivo = v_motivo
-   WHERE g.id = v_cargo AND g.estado = 'vigente'
-     AND NOT EXISTS (SELECT 1 FROM public.cobros x
-                      WHERE x.cargo_id = v_cargo AND x.estado = 'vigente');
+   WHERE g.estado = 'vigente'
+     AND g.id IN (SELECT a.cargo_id FROM public.cobro_aplicaciones a
+                   WHERE a.cobro_id = p_cobro_id AND a.inicial)
+     AND NOT EXISTS (SELECT 1 FROM public.cobro_aplicaciones a2
+                       JOIN public.cobros c2 ON c2.id = a2.cobro_id
+                      WHERE a2.cargo_id = g.id AND c2.estado = 'vigente');
 END;
 $function$;
 
--- ── 5. ¿El turno ya tiene un cobro? ─────────────────────────────────────────
--- Solo sí/no. SECURITY DEFINER porque quien solo registra no ve los cobros de
--- días anteriores; no devuelve importes ni nada más.
-CREATE FUNCTION public.turno_tiene_cobro(p_turno_id uuid)
- RETURNS boolean
- LANGUAGE sql
+-- ── Anular una atención sin pagos ────────────────────────────────────────
+CREATE FUNCTION public.anular_cargo(p_cargo_id uuid, p_motivo text)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  c_tz      constant text := 'America/Argentina/Buenos_Aires';
+  v_uid     uuid := auth.uid();
+  v_medico  uuid;
+  v_motivo  text := btrim(coalesce(p_motivo, ''));
+  v_estado  text;
+  v_quien   uuid;
+  v_creado  timestamptz;
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'finanzas.no_autenticado' USING ERRCODE = '42501';
+  END IF;
+  v_medico := public.get_medico_id();
+  IF v_medico IS NULL THEN
+    RAISE EXCEPTION 'finanzas.sin_consultorio' USING ERRCODE = '42501';
+  END IF;
+  IF NOT public.check_permiso(v_uid, 'registrar_cobros') THEN
+    RAISE EXCEPTION 'finanzas.sin_permiso' USING ERRCODE = '42501';
+  END IF;
+  IF char_length(v_motivo) NOT BETWEEN 3 AND 300 THEN
+    RAISE EXCEPTION 'finanzas.motivo_invalido';
+  END IF;
+
+  SELECT g.estado, g.creado_por, g.created_at
+    INTO v_estado, v_quien, v_creado
+    FROM public.cargos g
+   WHERE g.id = p_cargo_id AND g.medico_id = v_medico
+     FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'finanzas.cargo_no_encontrado';
+  END IF;
+  IF v_estado <> 'vigente' THEN
+    RAISE EXCEPTION 'finanzas.cargo_ya_anulado';
+  END IF;
+
+  -- El asistente: solo lo que registró él, y solo el mismo día.
+  IF public.get_user_role(v_uid) IS DISTINCT FROM 'medico'
+     AND (v_quien <> v_uid OR (v_creado AT TIME ZONE c_tz)::date <> public.hoy_ar()) THEN
+    RAISE EXCEPTION 'finanzas.anular_solo_propio_del_dia' USING ERRCODE = '42501';
+  END IF;
+
+  -- Con pagos vigentes no: primero se anulan los pagos.
+  IF public.finanzas_pagado(p_cargo_id) > 0 THEN
+    RAISE EXCEPTION 'finanzas.cargo_con_pagos';
+  END IF;
+
+  UPDATE public.cargos
+     SET estado = 'anulado', anulado_at = now(), anulado_por = v_uid, anulado_motivo = v_motivo
+   WHERE id = p_cargo_id;
+END;
+$function$;
+
+-- ── Cómo está cobrado un turno ───────────────────────────────────────────
+-- { estado, cargo_id, importe_paciente, saldo }. estado:
+--   'sin_registrar' · 'pendiente' (debe algo) · 'pagado' · 'cubierto' (al
+--   paciente no le tocaba pagar). NULL si quien pregunta no puede saberlo.
+CREATE FUNCTION public.estado_cobro_turno(p_turno_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
  STABLE SECURITY DEFINER
  SET search_path TO 'public'
 AS $function$
-  SELECT EXISTS (
-    SELECT 1
-      FROM public.cargos c
-     WHERE c.turno_id = p_turno_id
-       AND c.estado = 'vigente'
-       AND c.medico_id = public.get_medico_id()
-       AND (public.check_permiso(auth.uid(), 'registrar_cobros')
-            OR public.check_permiso(auth.uid(), 'ver_finanzas'))
-  )
+DECLARE
+  v_uid    uuid := auth.uid();
+  v_medico uuid := public.get_medico_id();
+  v_cargo  uuid;
+  v_debe   numeric;
+  v_saldo  numeric;
+BEGIN
+  IF v_uid IS NULL OR v_medico IS NULL
+     OR NOT (public.check_permiso(v_uid, 'registrar_cobros')
+             OR public.check_permiso(v_uid, 'ver_finanzas')) THEN
+    RETURN NULL;
+  END IF;
+
+  SELECT g.id, g.importe_paciente INTO v_cargo, v_debe
+    FROM public.cargos g
+   WHERE g.turno_id = p_turno_id AND g.estado = 'vigente' AND g.medico_id = v_medico;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('estado', 'sin_registrar', 'cargo_id', NULL,
+                              'importe_paciente', NULL, 'saldo', NULL);
+  END IF;
+
+  v_saldo := v_debe - public.finanzas_pagado(v_cargo);
+  RETURN jsonb_build_object(
+    'estado', CASE WHEN v_saldo > 0 THEN 'pendiente'
+                   WHEN v_debe = 0 THEN 'cubierto'
+                   ELSE 'pagado' END,
+    'cargo_id', v_cargo,
+    'importe_paciente', v_debe,
+    'saldo', v_saldo);
+END;
 $function$;
 
--- ── 6. La caja de un día ────────────────────────────────────────────────────
--- SECURITY INVOKER: corre con los permisos de quien la llama (RLS de `cobros`,
--- `cargos`, `pacientes` y `profiles`). Los totales cuentan solo lo vigente.
-CREATE FUNCTION public.caja_del_dia(p_fecha date)
+-- ── La cuenta de un paciente ────────────────────────────────────────────
+-- El saldo y las atenciones con sus pagos, de la más nueva a la más vieja.
+--   alcance 'completo'  (con `ver_finanzas`): todo, anuladas incluidas.
+--   alcance 'pendiente' (solo `registrar_cobros`): las que deben algo, de
+--     cualquier fecha, y las de hoy.
+-- `saldo` y `pendientes` cuentan siempre TODO lo que debe el paciente.
+CREATE FUNCTION public.cuenta_paciente(p_paciente_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_uid       uuid := auth.uid();
+  v_medico    uuid;
+  v_hoy       date := public.hoy_ar();
+  v_completo  boolean;
+  v_resultado jsonb;
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'finanzas.no_autenticado' USING ERRCODE = '42501';
+  END IF;
+  v_medico := public.get_medico_id();
+  IF v_medico IS NULL THEN
+    RAISE EXCEPTION 'finanzas.sin_consultorio' USING ERRCODE = '42501';
+  END IF;
+  v_completo := public.check_permiso(v_uid, 'ver_finanzas');
+  IF NOT ((v_completo OR public.check_permiso(v_uid, 'registrar_cobros'))
+          AND public.check_permiso(v_uid, 'ver_pacientes')) THEN
+    RAISE EXCEPTION 'finanzas.sin_permiso' USING ERRCODE = '42501';
+  END IF;
+  PERFORM 1 FROM public.pacientes p WHERE p.id = p_paciente_id AND p.creado_por = v_medico;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'finanzas.paciente_no_encontrado';
+  END IF;
+
+  WITH g AS (
+    SELECT c.*, public.finanzas_pagado(c.id) AS pagado
+      FROM public.cargos c
+     WHERE c.medico_id = v_medico AND c.paciente_id = p_paciente_id
+  ),
+  visibles AS (
+    SELECT * FROM g
+     WHERE v_completo
+        OR (g.estado = 'vigente' AND (g.importe_paciente > g.pagado OR g.fecha = v_hoy))
+  )
+  SELECT jsonb_build_object(
+    'paciente_id', p_paciente_id,
+    'alcance', CASE WHEN v_completo THEN 'completo' ELSE 'pendiente' END,
+    'saldo', (SELECT coalesce(sum(importe_paciente - pagado), 0) FROM g
+               WHERE estado = 'vigente' AND importe_paciente > pagado),
+    'pendientes', (SELECT count(*)::integer FROM g
+                    WHERE estado = 'vigente' AND importe_paciente > pagado),
+    'atenciones', (
+      SELECT coalesce(jsonb_agg(jsonb_build_object(
+               'cargo_id', v.id,
+               'fecha', to_char(v.fecha, 'YYYY-MM-DD'),
+               'concepto', v.concepto,
+               'importe_paciente', v.importe_paciente,
+               'pagado', v.pagado,
+               'saldo', CASE WHEN v.estado = 'vigente' THEN v.importe_paciente - v.pagado ELSE 0 END,
+               'importe_financiador', v.importe_financiador,
+               'financiador_nombre', v.financiador_nombre,
+               'turno_id', v.turno_id,
+               'nro_comprobante', v.nro_comprobante,
+               'notas', v.notas,
+               'estado', CASE WHEN v.estado = 'anulado' THEN 'anulada'
+                              WHEN v.importe_paciente = 0 THEN 'cubierta'
+                              WHEN v.pagado >= v.importe_paciente THEN 'pagada'
+                              WHEN v.pagado > 0 THEN 'parcial'
+                              ELSE 'pendiente' END,
+               'anulado_motivo', v.anulado_motivo,
+               'creado_por', v.creado_por,
+               'creado_at', v.created_at,
+               'pagos', (
+                 SELECT coalesce(jsonb_agg(jsonb_build_object(
+                          'cobro_id', co.id,
+                          'fecha', to_char(co.fecha, 'YYYY-MM-DD'),
+                          'importe', a.importe,
+                          'medio_pago', co.medio_pago,
+                          'estado', co.estado,
+                          'anulado_motivo', co.anulado_motivo,
+                          'inicial', a.inicial,
+                          'registrado_por', co.registrado_por,
+                          'registrado_at', co.created_at
+                        ) ORDER BY co.created_at, co.id), '[]'::jsonb)
+                   FROM public.cobro_aplicaciones a
+                   JOIN public.cobros co ON co.id = a.cobro_id
+                  WHERE a.cargo_id = v.id
+               )
+             ) ORDER BY v.fecha DESC, v.created_at DESC, v.id), '[]'::jsonb)
+        FROM visibles v
+    )
+  ) INTO v_resultado;
+
+  RETURN v_resultado;
+END;
+$function$;
+
+-- ── Quién debe ──────────────────────────────────────────────────────────
+-- SECURITY INVOKER: corre con los permisos de quien la llama. Las políticas de
+-- las tablas ya exigen `ver_finanzas`; el nombre del paciente sale de la RLS de
+-- `pacientes` (sin `ver_pacientes` llega NULL).
+CREATE FUNCTION public.deudas_consultorio()
  RETURNS jsonb
  LANGUAGE plpgsql
  STABLE
@@ -1721,8 +2050,72 @@ AS $function$
 DECLARE
   v_uid       uuid := auth.uid();
   v_medico    uuid;
+  v_resultado jsonb;
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'finanzas.no_autenticado' USING ERRCODE = '42501';
+  END IF;
+  v_medico := public.get_medico_id();
+  IF v_medico IS NULL THEN
+    RAISE EXCEPTION 'finanzas.sin_consultorio' USING ERRCODE = '42501';
+  END IF;
+  IF NOT public.check_permiso(v_uid, 'ver_finanzas') THEN
+    RAISE EXCEPTION 'finanzas.sin_permiso' USING ERRCODE = '42501';
+  END IF;
+
+  WITH g AS (
+    SELECT c.id, c.paciente_id, c.fecha,
+           c.importe_paciente - coalesce((
+             SELECT sum(a.importe)
+               FROM public.cobro_aplicaciones a
+               JOIN public.cobros co ON co.id = a.cobro_id
+              WHERE a.cargo_id = c.id AND co.estado = 'vigente'), 0) AS saldo
+      FROM public.cargos c
+     WHERE c.medico_id = v_medico AND c.estado = 'vigente'
+  ),
+  por_paciente AS (
+    SELECT g.paciente_id, count(*)::integer AS atenciones, min(g.fecha) AS desde, sum(g.saldo) AS saldo
+      FROM g WHERE g.saldo > 0
+     GROUP BY g.paciente_id
+  )
+  SELECT jsonb_build_object(
+    'total', (SELECT coalesce(sum(saldo), 0) FROM por_paciente),
+    'cantidad', (SELECT count(*)::integer FROM por_paciente),
+    'pacientes', (
+      SELECT coalesce(jsonb_agg(jsonb_build_object(
+               'paciente_id', pp.paciente_id,
+               'paciente_nombre', pa.nombre_completo,
+               'atenciones', pp.atenciones,
+               'desde', to_char(pp.desde, 'YYYY-MM-DD'),
+               'saldo', pp.saldo
+             ) ORDER BY pp.saldo DESC, pp.desde, pp.paciente_id), '[]'::jsonb)
+        FROM por_paciente pp
+        LEFT JOIN public.pacientes pa ON pa.id = pp.paciente_id
+    )
+  ) INTO v_resultado;
+
+  RETURN v_resultado;
+END;
+$function$;
+
+-- ── La caja de un día ───────────────────────────────────────────────────
+-- Pasa a SECURITY DEFINER (ver el encabezado, punto 3). Sin `ver_finanzas`, solo hoy.
+-- Cada movimiento es un PAGO. `atenciones` dice a qué se aplicó; las claves sueltas
+-- (concepto, importe_financiador, turno_id…) son las de antes y salen de la primera.
+-- `anula_atencion`: anular este pago anularía también una atención.
+-- `sin_cobrar`: las atenciones de ese día que todavía deben algo.
+CREATE FUNCTION public.caja_del_dia(p_fecha date)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_uid       uuid := auth.uid();
+  v_medico    uuid;
   v_hoy       date := public.hoy_ar();
   v_fecha     date := coalesce(p_fecha, v_hoy);
+  v_nombres   boolean;
   v_resultado jsonb;
 BEGIN
   IF v_uid IS NULL THEN
@@ -1736,23 +2129,59 @@ BEGIN
           OR public.check_permiso(v_uid, 'registrar_cobros')) THEN
     RAISE EXCEPTION 'finanzas.sin_permiso' USING ERRCODE = '42501';
   END IF;
-  -- La RLS ya devolvería vacío; se avisa en vez de mostrar un día en cero.
   IF v_fecha <> v_hoy AND NOT public.check_permiso(v_uid, 'ver_finanzas') THEN
     RAISE EXCEPTION 'finanzas.fecha_solo_hoy' USING ERRCODE = '42501';
   END IF;
+  -- El nombre del paciente, solo a quien puede ver pacientes.
+  v_nombres := public.check_permiso(v_uid, 'ver_pacientes');
 
-  WITH m AS (
+  WITH ap AS (
+    -- Las aplicaciones de los pagos de ese día, con su atención.
+    SELECT a.cobro_id, a.importe AS aplicado, a.inicial, a.created_at AS aplicado_at,
+           ca.id AS cargo_id, ca.fecha AS cargo_fecha, ca.concepto, ca.estado AS cargo_estado,
+           ca.importe_financiador, ca.financiador_nombre, ca.turno_id, ca.nro_comprobante, ca.notas,
+           a.inicial AND NOT EXISTS (
+             SELECT 1 FROM public.cobro_aplicaciones a2
+               JOIN public.cobros c2 ON c2.id = a2.cobro_id
+              WHERE a2.cargo_id = ca.id AND c2.estado = 'vigente' AND c2.id <> a.cobro_id
+           ) AS anula
+      FROM public.cobro_aplicaciones a
+      JOIN public.cobros co ON co.id = a.cobro_id
+      JOIN public.cargos ca ON ca.id = a.cargo_id
+     WHERE co.medico_id = v_medico AND co.fecha = v_fecha
+  ),
+  m AS (
     SELECT co.id, co.created_at, co.importe, co.medio_pago, co.estado,
            co.anulado_motivo, co.registrado_por, co.paciente_id,
-           ca.concepto, ca.importe_financiador, ca.financiador_nombre,
-           ca.turno_id, ca.nro_comprobante, ca.notas,
-           pa.nombre_completo AS paciente_nombre,
-           pr.full_name AS registrado_por_nombre
+           CASE WHEN v_nombres THEN pa.nombre_completo END AS paciente_nombre,
+           pr.full_name AS registrado_por_nombre,
+           (SELECT coalesce(jsonb_agg(jsonb_build_object(
+                     'cargo_id', ap.cargo_id,
+                     'fecha', to_char(ap.cargo_fecha, 'YYYY-MM-DD'),
+                     'concepto', ap.concepto,
+                     'importe', ap.aplicado,
+                     'inicial', ap.inicial,
+                     'importe_financiador', ap.importe_financiador,
+                     'financiador_nombre', ap.financiador_nombre,
+                     'turno_id', ap.turno_id,
+                     'nro_comprobante', ap.nro_comprobante,
+                     'notas', ap.notas
+                   ) ORDER BY ap.aplicado_at, ap.cargo_id), '[]'::jsonb)
+              FROM ap WHERE ap.cobro_id = co.id) AS atenciones,
+           coalesce((SELECT bool_or(ap.anula) FROM ap WHERE ap.cobro_id = co.id), false) AS anula_atencion
       FROM public.cobros co
-      JOIN public.cargos ca ON ca.id = co.cargo_id
       LEFT JOIN public.pacientes pa ON pa.id = co.paciente_id
-      LEFT JOIN public.profiles pr ON pr.id = co.registrado_por
+      LEFT JOIN public.profiles pr ON pr.id = co.registrado_por AND (pr.id = v_medico OR pr.medico_id = v_medico)
      WHERE co.medico_id = v_medico AND co.fecha = v_fecha
+  ),
+  s AS (
+    -- Las atenciones de ese día que todavía deben algo.
+    SELECT g.id, g.created_at, g.paciente_id, g.concepto, g.importe_paciente, g.turno_id,
+           public.finanzas_pagado(g.id) AS pagado,
+           CASE WHEN v_nombres THEN pa.nombre_completo END AS paciente_nombre
+      FROM public.cargos g
+      LEFT JOIN public.pacientes pa ON pa.id = g.paciente_id
+     WHERE g.medico_id = v_medico AND g.fecha = v_fecha AND g.estado = 'vigente'
   )
   SELECT jsonb_build_object(
     'fecha', to_char(v_fecha, 'YYYY-MM-DD'),
@@ -1773,38 +2202,115 @@ BEGIN
                  'registrado_at', created_at,
                  'paciente_id', paciente_id,
                  'paciente_nombre', paciente_nombre,
-                 'concepto', concepto,
                  'medio_pago', medio_pago,
                  'importe', importe,
-                 'importe_financiador', importe_financiador,
-                 'financiador_nombre', financiador_nombre,
-                 'turno_id', turno_id,
-                 'nro_comprobante', nro_comprobante,
-                 'notas', notas,
                  'estado', estado,
                  'anulado_motivo', anulado_motivo,
                  'registrado_por', registrado_por,
-                 'registrado_por_nombre', registrado_por_nombre
+                 'registrado_por_nombre', registrado_por_nombre,
+                 'atenciones', atenciones,
+                 'anula_atencion', anula_atencion,
+                 -- Las claves de antes, de la primera atención:
+                 'concepto', coalesce(atenciones -> 0 ->> 'concepto', ''),
+                 'importe_financiador', coalesce((atenciones -> 0 ->> 'importe_financiador')::numeric, 0),
+                 'financiador_nombre', atenciones -> 0 ->> 'financiador_nombre',
+                 'turno_id', atenciones -> 0 ->> 'turno_id',
+                 'nro_comprobante', atenciones -> 0 ->> 'nro_comprobante',
+                 'notas', atenciones -> 0 ->> 'notas'
                ) ORDER BY created_at, id),
                '[]'::jsonb)
         FROM m
-    )
+    ),
+    'sin_cobrar', (
+      SELECT coalesce(
+               jsonb_agg(jsonb_build_object(
+                 'cargo_id', id,
+                 'paciente_id', paciente_id,
+                 'paciente_nombre', paciente_nombre,
+                 'concepto', concepto,
+                 'importe_paciente', importe_paciente,
+                 'pagado', pagado,
+                 'saldo', importe_paciente - pagado,
+                 'turno_id', turno_id
+               ) ORDER BY created_at, id),
+               '[]'::jsonb)
+        FROM s WHERE importe_paciente > pagado
+    ),
+    'sin_cobrar_total', (SELECT coalesce(sum(importe_paciente - pagado), 0) FROM s WHERE importe_paciente > pagado)
   ) INTO v_resultado;
 
   RETURN v_resultado;
 END;
 $function$;
 
+-- ── Compatibilidad con el código ya desplegado ──────────────────────────
+-- `registrar_cobro` (11 parámetros) queda como envoltorio: paga todo. Se borra,
+-- junto con `turno_tiene_cobro`, en la próxima migración de Finanzas.
+CREATE FUNCTION public.registrar_cobro(
+  p_paciente_id         uuid,
+  p_servicio_id         uuid,
+  p_concepto            text,
+  p_importe_paciente    numeric,
+  p_con_obra_social     boolean,
+  p_importe_financiador numeric,
+  p_medio_pago          text,
+  p_fecha               date,
+  p_turno_id            uuid,
+  p_nro_comprobante     text,
+  p_notas               text
+)
+ RETURNS uuid
+ LANGUAGE sql
+ SET search_path TO 'public'
+AS $function$
+  SELECT public.registrar_cargo(
+    p_paciente_id, p_servicio_id, p_concepto, p_importe_paciente, p_importe_paciente,
+    p_con_obra_social, p_importe_financiador, p_medio_pago, p_fecha, p_turno_id,
+    p_nro_comprobante, p_notas)
+$function$;
+
+-- ── Compatibilidad: ¿el turno ya tiene un cobro? (migración 053) ────────────
+-- Solo sí/no. La app usa `estado_cobro_turno`. Se borra en la próxima migración de Finanzas.
+CREATE FUNCTION public.turno_tiene_cobro(p_turno_id uuid)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+  SELECT EXISTS (
+    SELECT 1
+      FROM public.cargos c
+     WHERE c.turno_id = p_turno_id
+       AND c.estado = 'vigente'
+       AND c.medico_id = public.get_medico_id()
+       AND (public.check_permiso(auth.uid(), 'registrar_cobros')
+            OR public.check_permiso(auth.uid(), 'ver_finanzas'))
+  )
+$function$;
+
 REVOKE ALL ON FUNCTION public.hoy_ar() FROM PUBLIC, anon;
-REVOKE ALL ON FUNCTION public.registrar_cobro(uuid, uuid, text, numeric, boolean, numeric, text, date, uuid, text, text) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.finanzas_pagado(uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.registrar_cargo(uuid, uuid, text, numeric, numeric, boolean, numeric, text, date, uuid, text, text) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.registrar_pago(uuid, numeric, text, date) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.anular_cobro(uuid, text) FROM PUBLIC, anon;
-REVOKE ALL ON FUNCTION public.turno_tiene_cobro(uuid) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.anular_cargo(uuid, text) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.estado_cobro_turno(uuid) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.cuenta_paciente(uuid) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.deudas_consultorio() FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.caja_del_dia(date) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.registrar_cobro(uuid, uuid, text, numeric, boolean, numeric, text, date, uuid, text, text) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.turno_tiene_cobro(uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.hoy_ar() TO authenticated;
-GRANT EXECUTE ON FUNCTION public.registrar_cobro(uuid, uuid, text, numeric, boolean, numeric, text, date, uuid, text, text) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.registrar_cargo(uuid, uuid, text, numeric, numeric, boolean, numeric, text, date, uuid, text, text) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.registrar_pago(uuid, numeric, text, date) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.anular_cobro(uuid, text) TO authenticated;
-GRANT EXECUTE ON FUNCTION public.turno_tiene_cobro(uuid) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.anular_cargo(uuid, text) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.estado_cobro_turno(uuid) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.cuenta_paciente(uuid) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.deudas_consultorio() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.caja_del_dia(date) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.registrar_cobro(uuid, uuid, text, numeric, boolean, numeric, text, date, uuid, text, text) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.turno_tiene_cobro(uuid) TO authenticated;
 
 
 
@@ -1882,6 +2388,7 @@ ALTER TABLE public.mensajes_lecturas     ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.servicios             ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.cargos                ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.cobros                ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.cobro_aplicaciones    ENABLE ROW LEVEL SECURITY;
 -- notificaciones: su ENABLE RLS y sus políticas viven en su propio bloque
 -- autocontenido más arriba (tabla sin migración fuente).
 
@@ -2274,31 +2781,31 @@ CREATE POLICY "servicios_delete" ON public.servicios
   FOR DELETE TO authenticated
   USING (medico_id = auth.uid() AND public.get_user_role(auth.uid()) = 'medico');
 
--- ── cargos y cobros ─────────────────────────────────────────────────────────
--- Migración 053. Solo lectura para los usuarios, y UNA política por tabla:
---   · con `ver_finanzas`: todo lo del consultorio;
---   · con solo `registrar_cobros`: ÚNICAMENTE lo de hoy (`hoy_ar()`).
+-- ── cargos, cobros y cobro_aplicaciones ─────────────────────────────────────
+-- Migraciones 053 y 055. Solo lectura para los usuarios, y UNA política por tabla:
+-- el consultorio propio y `ver_finanzas`.
+--   · ⚠ Quien solo tiene `registrar_cobros` NO lee estas tablas (hasta la 055 leía lo de
+--     hoy). Lee por las funciones `cuenta_paciente`, `estado_cobro_turno` y `caja_del_dia`,
+--     que corren como el dueño. "Ve las deudas de cualquier fecha" no se puede escribir
+--     como política: la regla cruza tablas y las políticas se llamarían entre sí.
 -- No hay políticas de escritura porque no hay privilegio de escritura: escriben las
--- funciones `registrar_cobro` y `anular_cobro`, que corren como el dueño.
+-- funciones de Finanzas, que corren como el dueño.
 REVOKE ALL ON public.cargos FROM anon, authenticated;
 REVOKE ALL ON public.cobros FROM anon, authenticated;
+REVOKE ALL ON public.cobro_aplicaciones FROM anon, authenticated;
 GRANT SELECT ON public.cargos TO authenticated;
 GRANT SELECT ON public.cobros TO authenticated;
+GRANT SELECT ON public.cobro_aplicaciones TO authenticated;
 
 CREATE POLICY "cargos_select" ON public.cargos
   FOR SELECT TO authenticated
-  USING (
-    medico_id = public.get_medico_id()
-    AND (public.check_permiso(auth.uid(), 'ver_finanzas')
-         OR (public.check_permiso(auth.uid(), 'registrar_cobros') AND fecha = public.hoy_ar()))
-  );
+  USING (medico_id = public.get_medico_id() AND public.check_permiso(auth.uid(), 'ver_finanzas'));
 CREATE POLICY "cobros_select" ON public.cobros
   FOR SELECT TO authenticated
-  USING (
-    medico_id = public.get_medico_id()
-    AND (public.check_permiso(auth.uid(), 'ver_finanzas')
-         OR (public.check_permiso(auth.uid(), 'registrar_cobros') AND fecha = public.hoy_ar()))
-  );
+  USING (medico_id = public.get_medico_id() AND public.check_permiso(auth.uid(), 'ver_finanzas'));
+CREATE POLICY "cobro_aplicaciones_select" ON public.cobro_aplicaciones
+  FOR SELECT TO authenticated
+  USING (medico_id = public.get_medico_id() AND public.check_permiso(auth.uid(), 'ver_finanzas'));
 
 -- ── mensajes_internos ───────────────────────────────────────────────────────
 -- Las CUATRO reescritas por la migración 046 (con ALTER POLICY: cambió solo la expresión,
@@ -2579,7 +3086,7 @@ GRANT  EXECUTE ON FUNCTION public.check_rate_limit(TEXT, INT, INT) TO postgres;
 --     a las que crea.
 --   · ⚠ Las sentencias de abajo van AL FINAL a propósito: valen sobre todo lo que este
 --     archivo crea más arriba. Los GRANT puntuales de cada tabla (servicios, cargos,
---     cobros, los UPDATE por columna) no se pisan.
+--     cobros, cobro_aplicaciones, los UPDATE por columna) no se pisan.
 -- ── 1. Funciones auxiliares: solo con sesión ────────────────────────────────
 REVOKE ALL ON FUNCTION public.get_medico_id()                      FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.get_user_role(uuid)                  FROM PUBLIC, anon;
