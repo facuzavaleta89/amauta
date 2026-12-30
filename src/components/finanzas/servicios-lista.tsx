@@ -35,7 +35,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { formatMoneda } from '@/lib/finanzas/moneda'
-import { cambiarEstadoServicio, eliminarServicio } from '@/app/(app)/finanzas/servicios/actions'
+import { cambiarEstadoServicio, eliminarServicio } from '@/app/(app)/finanzas/servicios-actions'
 import type { Servicio } from '@/types'
 import { ServicioFormDialog } from './servicio-form-dialog'
 

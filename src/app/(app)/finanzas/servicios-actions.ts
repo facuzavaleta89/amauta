@@ -8,7 +8,7 @@ import { servicioSchema } from '@/lib/validations/servicio.schema'
 import type { ServicioFormInput } from '@/types'
 
 // ============================================================================
-// Acciones de servidor de `/finanzas/servicios`.
+// Acciones de servidor de la pestaña Servicios de `/finanzas`.
 // ----------------------------------------------------------------------------
 // Escriben con el cliente de SESIÓN: la que decide es la RLS de `servicios`
 // (migración 052), que deja crear, editar y borrar solo al médico, sobre lo
@@ -19,7 +19,7 @@ import type { ServicioFormInput } from '@/types'
 // Convención de retorno del proyecto: `{ error: string | null }`.
 // ============================================================================
 
-const RUTA = '/finanzas/servicios'
+const RUTA = '/finanzas'
 
 const SOLO_TITULAR = 'Solo el titular del consultorio puede modificar los servicios.'
 const NO_ENCONTRADO = 'No se encontró el servicio. Recargá la página.'

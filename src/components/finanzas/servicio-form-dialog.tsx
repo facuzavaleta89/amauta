@@ -16,7 +16,7 @@ import {
 } from '@/components/ui/dialog'
 import { formatMoneda, importeParaInput } from '@/lib/finanzas/moneda'
 import { SERVICIO_NOMBRE_MAX, importeSchema } from '@/lib/validations/servicio.schema'
-import { actualizarServicio, crearServicio } from '@/app/(app)/finanzas/servicios/actions'
+import { actualizarServicio, crearServicio } from '@/app/(app)/finanzas/servicios-actions'
 import type { Servicio } from '@/types'
 
 interface Props {

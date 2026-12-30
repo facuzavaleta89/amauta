@@ -1,51 +1,54 @@
+import type { ReactNode } from 'react'
 import type { Metadata } from 'next'
 import { redirect } from 'next/navigation'
-import { AlertCircle, Wallet } from 'lucide-react'
 import { createClient } from '@/lib/supabase/server'
 import { resolverAcceso } from '@/lib/auth/tenant'
 import PageHeader from '@/components/shared/page-header'
 import { BotonCobrar } from '@/components/finanzas/cobro-dialog'
-import { CajaMovimientos } from '@/components/finanzas/caja-movimientos'
 import { CajaNavegacionDias } from '@/components/finanzas/caja-navegacion-dias'
-import { CajaTotales } from '@/components/finanzas/caja-totales'
-import { FinanzasNav } from '@/components/finanzas/finanzas-nav'
-import { mensajeErrorFinanzas } from '@/lib/finanzas/errores'
+import { FinanzasNav, type SeccionFinanzas } from '@/components/finanzas/finanzas-nav'
+import { SeccionCaja } from '@/components/finanzas/seccion-caja'
+import { SeccionDeudas } from '@/components/finanzas/seccion-deudas'
+import { SeccionServicios } from '@/components/finanzas/seccion-servicios'
 import { diaLargo } from '@/lib/utils/dias-calendario'
 import { hoyAR } from '@/lib/utils/format-date'
-import { cajaDelDiaSchema } from '@/lib/validations/caja.schema'
 import { esDiaDeCajaValido } from '@/lib/validations/cobro.schema'
 import { primerParametro, type ParametrosUrl } from '@/lib/validations/shared'
-import type { CajaDelDia } from '@/types'
 
 export const metadata: Metadata = {
-  title: 'Caja',
+  title: 'Finanzas',
 }
 
-interface CajaPageProps {
+interface FinanzasPageProps {
   searchParams: Promise<ParametrosUrl>
 }
 
 /** Permisos de un asistente que la página necesita además del acceso. */
-interface PermisosCaja {
+interface PermisosFinanzas {
   ver_pacientes: boolean
   registrar_cobros: boolean
   ver_finanzas: boolean
 }
 
+/** `?seccion=`: sin parámetro o con un valor desconocido, la Caja. */
+function seccionDeUrl(valor: string | undefined): SeccionFinanzas {
+  return valor === 'deudas' || valor === 'servicios' ? valor : 'caja'
+}
+
 /**
- * La caja de un día: los cobros, con sus totales sumados en la base.
- *
- * Los chequeos de esta página deciden qué se OFRECE; quien decide qué se ve y
- * qué se puede hacer es la base (RLS de `cobros`/`cargos` y las funciones de la
- * migración 053).
+ * Finanzas: una sola ruta con tres pestañas (Caja / Deudas / Servicios), que
+ * salen de `?seccion=`. La página resuelve el acceso y la pestaña y dibuja el
+ * marco, idéntico en las tres para que nada se mueva al cambiar; el contenido
+ * de cada pestaña es un componente de servidor que carga solo sus datos.
  */
-export default async function CajaPage({ searchParams }: CajaPageProps) {
+export default async function FinanzasPage({ searchParams }: FinanzasPageProps) {
   const supabase = await createClient()
 
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) redirect('/login')
 
-  // Alcanza con uno de los dos permisos: lo mismo que pide `caja_del_dia`.
+  // Alcanza con uno de los dos permisos: lo mismo que piden `caja_del_dia` y
+  // `servicios_select`.
   const acceso = await resolverAcceso(supabase, user.id, ['registrar_cobros', 'ver_finanzas'])
   if (!acceso.ok) {
     if (acceso.motivo === 'sin-permiso') redirect('/sin-acceso')
@@ -54,15 +57,18 @@ export default async function CajaPage({ searchParams }: CajaPageProps) {
   }
   const esMedico = acceso.role === 'medico'
 
-  // El médico tiene todo. Para un asistente hacen falta tres permisos más, que
-  // `resolverAcceso` no devuelve: se leen aparte, solo en ese caso.
-  let permisos: PermisosCaja = { ver_pacientes: true, registrar_cobros: true, ver_finanzas: true }
-  if (!esMedico) {
+  const params = await searchParams
+  const seccion = seccionDeUrl(primerParametro(params.seccion))
+
+  // El médico tiene todo. Para un asistente, Caja y Deudas necesitan permisos
+  // que `resolverAcceso` no devuelve: se leen aparte, solo en ese caso.
+  let permisos: PermisosFinanzas = { ver_pacientes: true, registrar_cobros: true, ver_finanzas: true }
+  if (!esMedico && seccion !== 'servicios') {
     const { data } = await supabase
       .from('profiles')
       .select('ver_pacientes, registrar_cobros, ver_finanzas')
       .eq('id', user.id)
-      .single<PermisosCaja>()
+      .single<PermisosFinanzas>()
     permisos = {
       ver_pacientes: !!data?.ver_pacientes,
       registrar_cobros: !!data?.registrar_cobros,
@@ -70,84 +76,69 @@ export default async function CajaPage({ searchParams }: CajaPageProps) {
     }
   }
 
-  const puedeVerOtrosDias = esMedico || permisos.ver_finanzas
-  // Mismo criterio que `registrar_cobro`: los dos permisos.
-  const puedeRegistrar = esMedico || (permisos.registrar_cobros && permisos.ver_pacientes)
+  // Deudas: solo el médico o "Ver finanzas", lo mismo que `deudas_consultorio`.
+  if (seccion === 'deudas' && !permisos.ver_finanzas) redirect('/sin-acceso')
 
-  // ── Día: `?fecha=` solo para quien puede ver otros días, y validado ─────────
-  const hoy = hoyAR()
-  const pedido = primerParametro((await searchParams).fecha) ?? ''
-  const fecha = puedeVerOtrosDias && esDiaDeCajaValido(pedido, hoy) ? pedido : hoy
-  const esHoy = fecha === hoy
+  // ── Lo que cambia del marco según la pestaña, y su contenido ────────────────
+  let descripcion: string
+  let botonRegistrar: ReactNode = null
+  let navegacionDias: ReactNode = null
+  let contenido: ReactNode
 
-  // `null` = hoy, que lo resuelve la base: así no hay desfase si el día cambia
-  // entre el reloj de este servidor y el de la base.
-  const { data, error } = await supabase.rpc('caja_del_dia', { p_fecha: esHoy ? null : fecha })
+  if (seccion === 'caja') {
+    const puedeVerOtrosDias = esMedico || permisos.ver_finanzas
+    // Mismo criterio que `registrar_cargo`: los dos permisos.
+    const puedeRegistrar = esMedico || (permisos.registrar_cobros && permisos.ver_pacientes)
 
-  let caja: CajaDelDia | null = null
-  let errorCaja: string | null = null
-  if (error) {
-    errorCaja = mensajeErrorFinanzas(error, 'caja')
-  } else {
-    const parsed = cajaDelDiaSchema.safeParse(data)
-    if (parsed.success) {
-      caja = parsed.data
-    } else {
-      console.error('[finanzas] caja_del_dia con forma inesperada:', parsed.error.issues)
-      errorCaja = mensajeErrorFinanzas(null, 'caja')
+    // `?fecha=` solo para quien puede ver otros días, y validado.
+    const hoy = hoyAR()
+    const pedido = primerParametro(params.fecha) ?? ''
+    const fecha = puedeVerOtrosDias && esDiaDeCajaValido(pedido, hoy) ? pedido : hoy
+    const esHoy = fecha === hoy
+
+    descripcion = esHoy ? `Hoy, ${diaLargo(fecha)}` : diaLargo(fecha)
+    if (puedeRegistrar) {
+      botonRegistrar = (
+        <BotonCobrar etiqueta="Registrar cobro" variant="default" fechaInicial={esHoy ? null : fecha} />
+      )
     }
-  }
+    // `key`: tras navegar, el selector vuelve a mostrar el día real.
+    if (puedeVerOtrosDias) navegacionDias = <CajaNavegacionDias key={fecha} fecha={fecha} hoy={hoy} />
 
-  const fechaInicialCobro = esHoy ? null : fecha
-  const botonRegistrar = puedeRegistrar ? (
-    <BotonCobrar etiqueta="Registrar cobro" variant="default" fechaInicial={fechaInicialCobro} />
-  ) : null
+    contenido = (
+      <SeccionCaja
+        fecha={fecha}
+        hoy={hoy}
+        esHoy={esHoy}
+        usuarioId={user.id}
+        esMedico={esMedico}
+        puedeAnular={esMedico || permisos.registrar_cobros}
+        puedeRegistrar={puedeRegistrar}
+        botonRegistrar={botonRegistrar}
+      />
+    )
+  } else if (seccion === 'deudas') {
+    descripcion = 'Lo que deben los pacientes, de cualquier fecha.'
+    contenido = <SeccionDeudas />
+  } else {
+    descripcion = esMedico
+      ? 'Lo que cobrás en el consultorio y a qué precio.'
+      : 'Lo que se cobra en el consultorio y a qué precio.'
+    contenido = <SeccionServicios tenantMedicoId={acceso.tenantMedicoId} esMedico={esMedico} />
+  }
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Caja" description={esHoy ? `Hoy, ${diaLargo(fecha)}` : diaLargo(fecha)}>
+      <PageHeader title="Finanzas" description={descripcion}>
         {botonRegistrar}
       </PageHeader>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <FinanzasNav activa="caja" />
-        {/* `key`: tras navegar, el selector vuelve a mostrar el día real. */}
-        {puedeVerOtrosDias && <CajaNavegacionDias key={fecha} fecha={fecha} hoy={hoy} />}
+        <FinanzasNav activa={seccion} />
+        {navegacionDias}
       </div>
 
-      {errorCaja ? (
-        <div className="flex gap-3 rounded-lg border border-warning/30 bg-warning/10 px-4 py-3">
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden />
-          <p className="text-sm text-warning-strong">{errorCaja}</p>
-        </div>
-      ) : caja && caja.movimientos.length === 0 ? (
-        <div className="flex flex-col items-center justify-center rounded-xl border border-dashed bg-card px-4 py-16">
-          <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-muted">
-            <Wallet className="h-7 w-7 text-muted-foreground" aria-hidden />
-          </div>
-          <p className="text-center text-sm text-muted-foreground">
-            {esHoy ? 'Todavía no se registraron cobros hoy.' : 'No hay cobros registrados ese día.'}
-          </p>
-          {botonRegistrar && <div className="mt-4">{botonRegistrar}</div>}
-        </div>
-      ) : caja ? (
-        <>
-          <CajaTotales caja={caja} />
-          <section className="space-y-3" aria-labelledby="caja-movimientos-titulo">
-            <h2 id="caja-movimientos-titulo" className="text-sm font-semibold text-foreground">
-              Movimientos
-            </h2>
-            <CajaMovimientos
-              movimientos={caja.movimientos}
-              fecha={caja.fecha}
-              hoy={hoy}
-              usuarioId={user.id}
-              esMedico={esMedico}
-              puedeRegistrar={esMedico || permisos.registrar_cobros}
-            />
-          </section>
-        </>
-      ) : null}
+      {contenido}
     </div>
   )
 }

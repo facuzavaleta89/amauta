@@ -19,6 +19,8 @@ interface CobroDialogProps {
   pacienteId?: string
   /** Día con el que arranca el campo Fecha, si el usuario puede elegirla. */
   fechaInicial?: string | null
+  /** El aviso de deuda lleva "Ver cuenta"; se apaga desde la propia cuenta. */
+  enlaceCuenta?: boolean
   onClose: () => void
 }
 
@@ -30,7 +32,7 @@ interface CobroDialogProps {
  * formulario se puede volver a cambiarlo. Es un cambio de paso dentro del mismo
  * `DialogContent`, no un segundo Dialog.
  */
-export function CobroDialog({ pacienteId, fechaInicial = null, onClose }: CobroDialogProps) {
+export function CobroDialog({ pacienteId, fechaInicial = null, enlaceCuenta = true, onClose }: CobroDialogProps) {
   const conBusqueda = !pacienteId
   const [elegido, setElegido] = useState<PacienteElegido | null>(null)
   const [ocupado, setOcupado] = useState(false)
@@ -48,7 +50,7 @@ export function CobroDialog({ pacienteId, fechaInicial = null, onClose }: CobroD
               <DialogTitle>Registrar cobro</DialogTitle>
               <DialogDescription className="mt-0.5 text-xs">
                 {idPaciente
-                  ? 'Lo que paga el paciente entra a la caja del día.'
+                  ? 'Se registra la atención y, si paga algo ahora, el cobro.'
                   : 'Buscá al paciente al que le vas a cobrar.'}
               </DialogDescription>
             </div>
@@ -64,6 +66,7 @@ export function CobroDialog({ pacienteId, fechaInicial = null, onClose }: CobroD
             onCancelar={onClose}
             onCambiarPaciente={conBusqueda ? () => setElegido(null) : undefined}
             onOcupadoChange={setOcupado}
+            enlaceCuenta={enlaceCuenta}
           />
         ) : (
           <>
@@ -88,13 +91,15 @@ interface BotonCobrarProps {
   variant?: 'default' | 'outline'
   /** Se dibuja apagado, con el motivo en el `title`. */
   motivoDeshabilitado?: string | null
+  /** El aviso de deuda lleva "Ver cuenta"; se apaga desde la propia cuenta. */
+  enlaceCuenta?: boolean
 }
 
 /**
  * Botón que abre el diálogo de cobro. Client Component para poder usarlo desde
  * páginas de servidor (la caja y la ficha del paciente).
  *
- * Es solo comodidad: quien decide si se puede cobrar es `registrar_cobro`.
+ * Es solo comodidad: quien decide si se puede cobrar es `registrar_cargo`.
  */
 export function BotonCobrar({
   pacienteId,
@@ -102,6 +107,7 @@ export function BotonCobrar({
   etiqueta = 'Cobrar',
   variant = 'outline',
   motivoDeshabilitado = null,
+  enlaceCuenta = true,
 }: BotonCobrarProps) {
   const [abierto, setAbierto] = useState(false)
 
@@ -122,6 +128,7 @@ export function BotonCobrar({
         <CobroDialog
           pacienteId={pacienteId}
           fechaInicial={fechaInicial}
+          enlaceCuenta={enlaceCuenta}
           onClose={() => setAbierto(false)}
         />
       )}
